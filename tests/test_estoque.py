@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from database.model import (
-    Base, Usuario, Medicamento, Lote, Movimentacao,
+    Base, Usuario, Medicamento, Lote, Movimentacao, LocalDestino,
     ativar_chaves_estrangeiras
 )
 from app.schemas import EntradaEstoqueSchema, SaidaEstoqueSchema
@@ -64,12 +64,14 @@ class TestEstoque(unittest.TestCase):
                 self.agora.date() + timedelta(days=30), time.min
             )
         )
-        self.sessao.add(lote)
+        local = LocalDestino(nome="Enfermaria", nome_chave="enfermaria")
+        self.sessao.add_all([lote, local])
         self.sessao.commit()
 
         self.usuario_id = usuario.id
         self.medicamento_id = medicamento.id
         self.lote_id = lote.id
+        self.local_id = local.id
 
     def _movimentar(self, tipo, quantidade, chave=None):
         schema = (
@@ -83,7 +85,8 @@ class TestEstoque(unittest.TestCase):
         dados = schema(
             chave_operacao=chave or uuid4(),
             quantidade=quantidade,
-            descricao="Operação fictícia"
+            descricao="Operação fictícia",
+            **({"local_destino_id": self.local_id} if tipo == "saida" else {})
         )
         usuario = pegar_usuario_atual(
             payload={"sub": str(self.usuario_id)},

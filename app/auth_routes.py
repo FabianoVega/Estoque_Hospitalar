@@ -4,16 +4,13 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.dependences import pegar_sessao, pegar_usuario_atual, conta_liberada
+from app.limites_auth import limitar_cadastro, limitar_login
 from app.schemas import UsuarioSchema, LoginSchema, UsuarioRespostaSchema
-from app.security import gerar_hash, verificar_senha, criar_token
+from app.security import HASH_FICTICIO, gerar_hash, verificar_senha, criar_token
 from database.model import Usuario
 
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
-
-# Não pertence a uma conta: serve apenas para a comparação de senha.
-HASH_FICTICIO = gerar_hash("Apenas-Comparacao-Ficticia-123")
-
 
 def _credenciais_invalidas():
     return HTTPException(
@@ -28,7 +25,7 @@ def home():
     return {"message": "Serviço de autenticação disponível."}
 
 
-@auth_router.post("/criar_conta", status_code=201)
+@auth_router.post("/criar_conta", status_code=201, dependencies=[Depends(limitar_cadastro)])
 def criar_conta(
     usuario: UsuarioSchema,
     session: Session = Depends(pegar_sessao)
@@ -75,14 +72,10 @@ def criar_conta(
             detail="Não foi possível concluir o cadastro."
         )
 
-    return {
-    "message": (
-        "Cadastro recebido. Aguarde a liberação de um administrador."
-    )
-}
+    return {"message": "Cadastro recebido. Aguarde a liberação de um administrador."}
 
 
-@auth_router.post("/login")
+@auth_router.post("/login", dependencies=[Depends(limitar_login)])
 def login(
     login_schema: LoginSchema,
     session: Session = Depends(pegar_sessao)
@@ -127,24 +120,10 @@ def login(
         "token_type": "bearer",
         "message": "Login realizado com sucesso."
     }
+
+
 @auth_router.get("/me", response_model=UsuarioRespostaSchema)
 def consultar_meu_perfil(
     usuario_atual: Usuario = Depends(pegar_usuario_atual)
 ):
     return UsuarioRespostaSchema.model_validate(usuario_atual)
-
-# @auth_router.post("/criar_conta")
-# async def criar_conta(email: str, senha: str):
-#     """Rota para criar uma nova conta de usuário"""
-#     Session = sessionmaker(bind=db)
-#     session = Session()
-#     usuario = session.query(Usuario).filter(Usuario.email == email).first()
-#     if usuario: #quer dizer que o email já existe
-#         return {"message": "Email já cadastrado"}
-#     else:
-#         novo_usuario = Usuario(email=email, senha=senha)
-#         session.add(novo_usuario)
-#         session.commit()
-#         session.refresh(novo_usuario)
-#     return {"message": f"Conta criada com sucesso para o email: {email}"}
-

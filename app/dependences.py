@@ -5,28 +5,29 @@ from app.security import decodificar_token
 from fastapi import Depends, HTTPException
 
 esquema_seguranca = HTTPBearer()
+FabricaSessao = sessionmaker(bind=db)
+
+
+def _token_invalido():
+    return HTTPException(
+        status_code=401,
+        detail="Token inválido ou expirado",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
 
 def validar_token(
     credenciais: HTTPAuthorizationCredentials = Depends(esquema_seguranca)
 ):
-    token = credenciais.credentials
-    payload = decodificar_token(token)
-
+    payload = decodificar_token(credenciais.credentials)
     if payload is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Token inválido ou expirado"
-        )
-
+        raise _token_invalido()
     return payload
 
+
 def pegar_sessao():
-    try:
-        Session = sessionmaker(bind=db)
-        session = Session()
+    with FabricaSessao() as session:
         yield session
-    finally:
-        session.close()
 
 def conta_liberada(usuario: Usuario) -> bool:
     return usuario.ativo is True and (
@@ -38,33 +39,25 @@ def conta_liberada(usuario: Usuario) -> bool:
         )
     )
 
-def pegar_usuario_atual(##aqui vemos se o usuario possui permissao e um token valido para acessar e também se esta ativo
+def pegar_usuario_atual(
     payload: dict = Depends(validar_token),
     session: Session = Depends(pegar_sessao)
 ):
-    usuario_id = payload.get("sub")
-
-    if usuario_id is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Token sem identificação de usuário"
-        )
-    try:
-        usuario_id = int(usuario_id)
-    except (ValueError, TypeError):
-        raise HTTPException(
-        status_code=401,
-        detail="Identificação inválida no token"
-    )
-    usuario = session.query(Usuario).filter(
-        Usuario.id == usuario_id
-    ).first()
+    identificacao = payload.get("sub")
+    if (
+        not isinstance(identificacao, str)
+        or not (1 <= len(identificacao) <= 10)
+        or not identificacao.isascii()
+        or not identificacao.isdecimal()
+    ):
+        raise _token_invalido()
+    usuario_id = int(identificacao)
+    if not 1 <= usuario_id <= 2_147_483_647:
+        raise _token_invalido()
+    usuario = session.get(Usuario, usuario_id)
 
     if usuario is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Usuário do token não encontrado"
-        )
+        raise _token_invalido()
 
     if not conta_liberada(usuario):
         raise HTTPException(
@@ -79,7 +72,7 @@ def exigir_farmaceutico(
     if usuario.funcao != "farmaceutico":
         raise HTTPException(
             status_code=403,
-            detail="Apenas farmacêuticos podem gerenciar medicamentos"
+            detail="Apenas farmacêuticos podem gerenciar itens do estoque."
         )
 
     return usuario
@@ -90,7 +83,7 @@ def exigir_administrador(
     if not usuario.admin:
         raise HTTPException(
             status_code=403,
-            detail="Apenas administradores podem gerenciar usuários."
+            detail="Esta operação exige acesso de administrador."
         )
 
     return usuario

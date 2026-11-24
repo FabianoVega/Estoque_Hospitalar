@@ -1,10 +1,12 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.dependences import pegar_sessao, exigir_administrador
 from app.schemas import UsuarioAdministracaoSchema, UsuarioAcessoSchema
-from database.model import Usuario
+from database.model import AuditoriaAcesso, Usuario
 
 
 usuarios_router = APIRouter(
@@ -83,6 +85,9 @@ def atualizar_acesso(
             )
         resposta = UsuarioAdministracaoSchema.model_validate(usuario)
 
+        if usuario.funcao == dados.funcao and usuario.ativo == dados.ativo:
+            return resposta
+
         alterados = (
             session.query(Usuario)
             .filter(
@@ -106,6 +111,15 @@ def atualizar_acesso(
                 detail="A conta mudou durante a operação. Consulte novamente."
             )
 
+        session.add(AuditoriaAcesso(
+            administrador_id=administrador.id,
+            usuario_id=usuario_id,
+            funcao_anterior=usuario.funcao,
+            ativo_anterior=usuario.ativo,
+            funcao_nova=dados.funcao,
+            ativo_novo=dados.ativo,
+            data_alteracao=datetime.now(timezone.utc),
+        ))
         session.commit()
 
         return resposta.model_copy(update=dados.model_dump())

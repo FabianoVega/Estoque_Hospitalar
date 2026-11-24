@@ -1,280 +1,17 @@
-from fastapi import APIRouter,Depends, HTTPException, Query, Path, Response
-
-from app.dependences import pegar_sessao, validar_token, pegar_usuario_atual,exigir_farmaceutico, exigir_registro_saida
-from app.schemas import MedicamentoSchema, LoteSchema, EntradaEstoqueSchema, SaidaEstoqueSchema
-from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError, OperationalError
-from database.model import Medicamento, Usuario, Lote, Movimentacao
-from datetime import datetime, time, timezone,timedelta
+from datetime import datetime, time, timedelta, timezone
+from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from sqlalchemy import and_, case, func
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
+from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.dependences import exigir_farmaceutico, exigir_registro_saida, pegar_sessao, pegar_usuario_atual
+from app.schemas import EntradaEstoqueSchema, GrupoItem, LoteSchema, SaidaEstoqueSchema
+from database.model import SALDO_MAXIMO, LocalDestino, Lote, Medicamento, Movimentacao, Usuario
 
 estoque_route = APIRouter(prefix="/estoque", tags=["estoque"])
-
-@estoque_route.get("/medicamentos")
-def get_medicamentos(
-    usuario_atual: Usuario = Depends(pegar_usuario_atual),
-    session: Session = Depends(pegar_sessao),
-    limite: int = Query(default=20, ge=1, le=100),
-    inicio: int = Query(default=0, ge=0),
-    nome: str | None = Query(default=None, min_length=1, max_length=100)
-):
-    try:
-        consulta = session.query(
-            Medicamento,
-            session.query(Lote.id).filter(
-                Lote.medicamento_id == Medicamento.id
-            ).exists().label("possui_lotes"),
-            session.query(Movimentacao.id).filter(
-                Movimentacao.medicamento_id == Medicamento.id
-            ).exists().label("possui_movimentacoes")
-        )
-
-        if nome is not None:
-            termo = nome.strip()
-
-            if not termo:
-                raise HTTPException(
-                    status_code=422,
-                    detail="Informe um nome com pelo menos um caractere."
-                )
-
-            consulta = consulta.filter(
-                Medicamento.nome.icontains(termo, autoescape=True)
-            )
-
-        medicamentos = (
-            consulta
-            .order_by(Medicamento.id)
-            .offset(inicio)
-            .limit(limite)
-            .all()
-        )
-
-        return [
-            {
-                "id": medicamento.id,
-                "nome": medicamento.nome,
-                "descricao": medicamento.descricao,
-                "dosagem": medicamento.dosagem,
-                "unidade_dosagem": medicamento.unidade_dosagem,
-                "possui_lotes": possui_lotes,
-                "possui_movimentacoes": possui_movimentacoes
-            }
-            for medicamento, possui_lotes, possui_movimentacoes
-            in medicamentos
-        ]
-
-    except SQLAlchemyError:
-        session.rollback()
-        raise HTTPException(
-            status_code=503,
-            detail="Não foi possível consultar os medicamentos."
-        )
-
-@estoque_route.get("/medicamentos/{medicamento_id}")
-async def ler_medicamento(
-    medicamento_id: int = Path(ge=1),
-    usuario_atual: Usuario=Depends(pegar_usuario_atual),
-    session: Session = Depends(pegar_sessao)
-    ):
-    medicamento= (session.query(Medicamento)
-        .filter(Medicamento.id==medicamento_id)
-        .first())
-    if medicamento is None:
-        raise HTTPException(
-            status_code=404, detail="Medicamento não encontrado"
-        )
-    return {
-        "id":medicamento.id,
-        "nome":medicamento.nome,
-        "descricao":medicamento.descricao,
-        "dosagem":medicamento.dosagem,
-        "unidade_dosagem":medicamento.unidade_dosagem
-    }
-
-@estoque_route.post("/adicionar_medicamento", status_code=201)
-async def adicionar_medicamento(medicamento: MedicamentoSchema, session: Session = Depends(pegar_sessao), usuario_atual: Usuario = Depends(exigir_farmaceutico)):
-    medicamento_existente = (session.query(Medicamento).filter(Medicamento.nome == medicamento.nome, Medicamento.dosagem == medicamento.dosagem).first())
-    if medicamento_existente:
-        raise HTTPException(
-            status_code=409,
-            detail="Medicamento já existe no estoque com essa dosagem"
-        )
-    else:
-        novo_medicamento = Medicamento(nome=medicamento.nome, descricao=medicamento.descricao, dosagem=medicamento.dosagem, unidade_dosagem=medicamento.unidade_dosagem)
-        try:
-            session.add(novo_medicamento)
-            session.commit()
-        except IntegrityError:
-            session.rollback()
-            raise HTTPException(
-                status_code=409,
-                detail="Não foi possível cadastrar: conflito nos dados do medicamento."
-            )
-        session.refresh(novo_medicamento)
-
-        return{
-            "id":novo_medicamento.id,
-            "nome":novo_medicamento.nome,
-            "descricao":novo_medicamento.descricao,
-            "dosagem":novo_medicamento.dosagem,
-            "unidade_dosagem":novo_medicamento.unidade_dosagem
-        }
-
-@estoque_route.put("/medicamentos/{medicamento_id}")
-def editar_medicamento(
-    dados: MedicamentoSchema,
-    medicamento_id: int = Path(ge=1),
-    session: Session = Depends(pegar_sessao),
-    usuario_atual: Usuario = Depends(exigir_farmaceutico)
-):
-    medicamento = (
-        session.query(Medicamento)
-        .filter(Medicamento.id == medicamento_id)
-        .first()
-    )
-
-    if medicamento is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Medicamento não encontrado"
-        )
-
-    novos_dados = {
-        "nome": dados.nome,
-        "descricao": dados.descricao,
-        "dosagem": dados.dosagem,
-        "unidade_dosagem": dados.unidade_dosagem
-    }
-
-    muda_identidade = (
-        medicamento.nome != dados.nome
-        or medicamento.dosagem != dados.dosagem
-        or medicamento.unidade_dosagem != dados.unidade_dosagem
-    )
-
-    consulta = session.query(Medicamento).filter(
-        Medicamento.id == medicamento_id,
-        Medicamento.nome == medicamento.nome,
-        Medicamento.descricao == medicamento.descricao,
-        Medicamento.dosagem == medicamento.dosagem,
-        Medicamento.unidade_dosagem == medicamento.unidade_dosagem,
-
-        # Qualquer movimentação bloqueia toda edição.
-        ~session.query(Movimentacao).filter(
-            Movimentacao.medicamento_id == medicamento_id
-        ).exists()
-    )
-
-    if muda_identidade:
-        # Mesmo sem movimentação, um lote já vincula a identidade.
-        consulta = consulta.filter(
-            ~session.query(Lote).filter(
-                Lote.medicamento_id == medicamento_id
-            ).exists()
-        )
-
-    try:
-        alterados = consulta.update(
-            novos_dados,
-            synchronize_session=False
-        )
-
-        if alterados != 1:
-            session.rollback()
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Cadastro alterado durante a operação ou mudança "
-                    "de identidade bloqueada por lotes/movimentações. "
-                    "Consulte novamente."
-                )
-            )
-
-        session.commit()
-
-    except IntegrityError:
-        session.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Não foi possível editar: conflito nos dados do medicamento."
-        )
-
-    except SQLAlchemyError:
-        session.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Não foi possível salvar o medicamento. Tente novamente."
-        )
-
-    return {"id": medicamento_id, **novos_dados} 
-
-@estoque_route.delete("/medicamentos/{medicamento_id}", status_code=204)
-def excluir_medicamento(
-    medicamento_id: int = Path(ge=1),
-    session: Session = Depends(pegar_sessao),
-    usuario_atual: Usuario = Depends(exigir_farmaceutico)
-):
-    medicamento = (
-        session.query(Medicamento)
-        .filter(Medicamento.id == medicamento_id)
-        .first()
-    )
-
-    if medicamento is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Medicamento não encontrado"
-        )
-
-    consulta = session.query(Medicamento).filter(
-        Medicamento.id == medicamento_id,
-        Medicamento.nome == medicamento.nome,
-        Medicamento.descricao == medicamento.descricao,
-        Medicamento.dosagem == medicamento.dosagem,
-        Medicamento.unidade_dosagem == medicamento.unidade_dosagem,
-
-        ~session.query(Lote).filter(
-            Lote.medicamento_id == medicamento_id
-        ).exists(),
-
-        ~session.query(Movimentacao).filter(
-            Movimentacao.medicamento_id == medicamento_id
-        ).exists()
-    )
-
-    try:
-        excluidos = consulta.delete(synchronize_session=False)
-
-        if excluidos != 1:
-            session.rollback()
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Medicamento possui lotes/movimentações ou o cadastro "
-                    "mudou durante a operação. Consulte novamente."
-                )
-            )
-
-        session.commit()
-
-    except IntegrityError:
-        session.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Não foi possível excluir: existem vínculos no banco."
-        )
-
-    except SQLAlchemyError:
-        session.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Não foi possível excluir o medicamento. Tente novamente."
-        )
-
-    return Response(status_code=204)
-
 
 
 def _lote_para_resposta(lote: Lote):
@@ -282,7 +19,7 @@ def _lote_para_resposta(lote: Lote):
         "id": lote.id,
         "medicamento_id": lote.medicamento_id,
         "numero_lote": lote.numero_lote,
-        "data_validade": lote.data_validade.date().isoformat(),
+        "data_validade": lote.data_validade.date().isoformat() if lote.data_validade else None,
         "quantidade": lote.quantidade
     }
 
@@ -291,6 +28,7 @@ def _lote_para_resposta(lote: Lote):
     "/medicamentos/{medicamento_id}/lotes",
     status_code=201
 )
+@estoque_route.post("/itens/{medicamento_id}/lotes", status_code=201)
 def cadastrar_lote(
     dados: LoteSchema,
     medicamento_id: int = Path(ge=1),
@@ -300,30 +38,29 @@ def cadastrar_lote(
     medicamento = (
         session.query(Medicamento)
         .filter(Medicamento.id == medicamento_id)
+        .with_for_update(read=True, key_share=True)
         .first()
     )
 
     if medicamento is None:
         raise HTTPException(
             status_code=404,
-            detail="Medicamento não encontrado"
+            detail="Item não encontrado."
         )
 
-    existente = session.query(Lote).filter(
-        Lote.medicamento_id == medicamento_id,
-        Lote.numero_lote == dados.numero_lote
-    ).first()
-
-    if existente is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="Esse lote já está cadastrado para o medicamento"
-        )
+    if dados.data_validade is None:
+        if medicamento.grupo == "medicamento":
+            raise HTTPException(status_code=422, detail="Informe a validade do medicamento.")
+        validade = None
+    else:
+        if dados.data_validade <= _agora_hospital().date():
+            raise HTTPException(status_code=422, detail="Informe uma data de validade futura.")
+        validade = datetime.combine(dados.data_validade, time.min)
 
     novo_lote = Lote(
         medicamento_id=medicamento_id,
         numero_lote=dados.numero_lote,
-        data_validade=datetime.combine(dados.data_validade, time.min),
+        data_validade=validade,
         quantidade=0
     )
 
@@ -339,7 +76,7 @@ def cadastrar_lote(
             status_code=409,
             detail=(
                 "Conflito no cadastro: lote repetido ou "
-                "vínculo inválido com o medicamento."
+                "vínculo inválido com o item."
             )
         )
 
@@ -355,6 +92,7 @@ def cadastrar_lote(
 
 
 @estoque_route.get("/medicamentos/{medicamento_id}/lotes")
+@estoque_route.get("/itens/{medicamento_id}/lotes")
 def listar_lotes(
     medicamento_id: int = Path(ge=1),
     limite: int = Query(default=20, ge=1, le=100),
@@ -370,7 +108,7 @@ def listar_lotes(
         if medicamento is None:
             raise HTTPException(
                 status_code=404,
-                detail="Medicamento não encontrado"
+                detail="Item não encontrado."
             )
 
         consulta = session.query(Lote).filter(
@@ -395,7 +133,7 @@ def listar_lotes(
 
         lotes = (
             consulta
-            .order_by(Lote.data_validade, Lote.id)
+            .order_by(Lote.data_validade.is_(None), Lote.data_validade, Lote.id)
             .offset(inicio)
             .limit(limite)
             .all()
@@ -411,7 +149,24 @@ def listar_lotes(
         )
 
 
-def _movimentacao_para_resposta(movimentacao):
+def _fuso_hospital():
+    try:
+        return ZoneInfo("America/Sao_Paulo")
+    except ZoneInfoNotFoundError:
+        raise HTTPException(status_code=503, detail="Configuração de horário indisponível.")
+
+
+def _agora_hospital():
+    return datetime.now(_fuso_hospital())
+
+
+def _consulta_movimentacoes():
+    return select(Movimentacao, LocalDestino.nome).outerjoin(
+        LocalDestino, LocalDestino.id == Movimentacao.local_destino_id
+    )
+
+
+def _movimentacao_para_resposta(movimentacao, nome_destino):
     return {
         "id": movimentacao.id,
         "lote_id": movimentacao.lote_id,
@@ -421,331 +176,186 @@ def _movimentacao_para_resposta(movimentacao):
         "tipo_movimentacao": movimentacao.tipo_movimentacao,
         "quantidade": movimentacao.quantidade,
         "descricao": movimentacao.descricao,
-        "data_movimentacao": movimentacao.data_movimentacao.isoformat() + "Z"
+        "data_movimentacao": movimentacao.data_movimentacao.isoformat() + "Z",
+        "local_destino_id": movimentacao.local_destino_id,
+        "local_destino": nome_destino,
     }
 
 
-def _validar_reenvio_entrada(existente, dados, lote_id, usuario_id):
-    mesma_operacao = (
-        existente.lote_id == lote_id
-        and existente.usuario_id == usuario_id
-        and existente.tipo_movimentacao == "entrada"
-        and existente.quantidade == dados.quantidade
-        and existente.descricao == dados.descricao
-    )
-
-    if not mesma_operacao:
-        raise HTTPException(
-            status_code=409,
-            detail="Chave de operação já utilizada com outros dados."
+def _resposta_da_operacao(movimentacao, nome_destino, lote):
+    resposta = _movimentacao_para_resposta(movimentacao, nome_destino)
+    if movimentacao.tipo_movimentacao == "saida":
+        dia_da_saida = (
+            movimentacao.data_movimentacao.replace(tzinfo=timezone.utc)
+            .astimezone(_fuso_hospital())
+            .date()
         )
+        vence_hoje = lote.data_validade and lote.data_validade.date() == dia_da_saida
+        resposta["aviso"] = "Este lote vence hoje." if vence_hoje else None
+    return resposta
 
-    return _movimentacao_para_resposta(existente)
+
+def _reenvio(session, chave, dados, lote_id, usuario_id, destino_id):
+    registro = session.execute(
+        _consulta_movimentacoes().where(Movimentacao.chave_operacao == chave)
+    ).one_or_none()
+    if registro is None:
+        return None
+
+    existente, nome_destino = registro
+    if (
+        existente.lote_id != lote_id
+        or existente.usuario_id != usuario_id
+        or existente.tipo_movimentacao != dados.tipo_movimentacao
+        or existente.quantidade != dados.quantidade
+        or existente.descricao != dados.descricao
+        or existente.local_destino_id != destino_id
+    ):
+        raise HTTPException(status_code=409, detail="Chave de operação já utilizada com outros dados.")
+
+    lote = session.get(Lote, lote_id)
+    return _resposta_da_operacao(existente, nome_destino, lote)
+
+
+def _registrar_movimentacao(dados, response, lote_id, session, usuario_id):
+    chave = str(dados.chave_operacao)
+    saida = isinstance(dados, SaidaEstoqueSchema)
+    destino_id = dados.local_destino_id if saida else None
+
+    try:
+        resposta = _reenvio(session, chave, dados, lote_id, usuario_id, destino_id)
+        if resposta is not None:
+            response.status_code = 200
+            return resposta
+
+        # FOR NO KEY UPDATE serializa a alteração de saldo de um mesmo lote no PostgreSQL.
+        lote = session.scalar(select(Lote).where(Lote.id == lote_id).with_for_update(key_share=True))
+        if lote is None:
+            raise HTTPException(status_code=404, detail="Lote não encontrado.")
+
+        # Outra requisição pode ter gravado a operação enquanto esperávamos o lote.
+        resposta = _reenvio(session, chave, dados, lote_id, usuario_id, destino_id)
+        if resposta is not None:
+            response.status_code = 200
+            return resposta
+
+        nome_destino = None
+        if saida:
+            destino_ativo = select(LocalDestino.nome).where(
+                LocalDestino.id == destino_id, LocalDestino.ativo.is_(True)
+            )
+            nome_destino = session.scalar(destino_ativo.with_for_update(read=True))
+            if nome_destino is None:
+                raise HTTPException(status_code=422, detail="Selecione um local de destino ativo.")
+
+        altera_lote = session.query(Lote).filter(
+            Lote.id == lote_id, Lote.medicamento_id == lote.medicamento_id
+        )
+        if saida:
+            if lote.data_validade is None and session.scalar(
+                select(Medicamento.grupo).where(Medicamento.id == lote.medicamento_id)
+            ) != "material":
+                raise HTTPException(status_code=409, detail="Lote de medicamento sem validade cadastrada.")
+            agora = _agora_hospital()
+            hoje = datetime.combine(agora.date(), time.min)
+            if lote.data_validade is not None and lote.data_validade < hoje:
+                raise HTTPException(status_code=409, detail="Lote vencido. Saída bloqueada.")
+            altera_lote = altera_lote.filter(
+                Lote.data_validade == lote.data_validade,
+                or_(Lote.data_validade.is_(None), Lote.data_validade >= hoje),
+                Lote.quantidade >= dados.quantidade,
+                destino_ativo.exists(),
+            )
+            saldo = Lote.quantidade - dados.quantidade
+        else:
+            altera_lote = altera_lote.filter(Lote.quantidade <= SALDO_MAXIMO - dados.quantidade)
+            saldo = Lote.quantidade + dados.quantidade
+
+        if altera_lote.update({Lote.quantidade: saldo}, synchronize_session=False) != 1:
+            resposta = _reenvio(session, chave, dados, lote_id, usuario_id, destino_id)
+            if resposta is not None:
+                response.status_code = 200
+                return resposta
+            raise HTTPException(
+                status_code=409,
+                detail="Saldo, validade ou destino impedem a movimentação. Consulte o lote.",
+            )
+
+        instante = datetime.now(timezone.utc)
+        if saida:
+            agora = _agora_hospital()
+            if lote.data_validade is not None and lote.data_validade.date() < agora.date():
+                raise HTTPException(status_code=409, detail="Lote vencido. Saída bloqueada.")
+            instante = agora.astimezone(timezone.utc)
+
+        movimento = Movimentacao(
+            medicamento_id=lote.medicamento_id,
+            lote_id=lote.id,
+            usuario_id=usuario_id,
+            chave_operacao=chave,
+            tipo_movimentacao=dados.tipo_movimentacao,
+            quantidade=dados.quantidade,
+            data_movimentacao=instante.replace(tzinfo=None),
+            descricao=dados.descricao,
+            local_destino_id=destino_id,
+        )
+        session.add(movimento)
+        session.flush()
+        resposta = _resposta_da_operacao(movimento, nome_destino, lote)
+        session.commit()
+        return resposta
+
+    except HTTPException:
+        session.rollback()
+        raise
+    except IntegrityError:
+        session.rollback()
+        try:
+            resposta = _reenvio(session, chave, dados, lote_id, usuario_id, destino_id)
+        except SQLAlchemyError:
+            session.rollback()
+            raise HTTPException(status_code=503, detail="Estoque indisponível.")
+        if resposta is not None:
+            response.status_code = 200
+            return resposta
+        raise HTTPException(status_code=409, detail="Conflito ao registrar a movimentação.")
+    except OperationalError:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="Estoque indisponível.")
+    except SQLAlchemyError:
+        session.rollback()
+        raise HTTPException(status_code=500, detail="Não foi possível registrar a movimentação.")
 
 
 @estoque_route.post(
     "/lotes/{lote_id}/entradas",
     status_code=201,
-    responses={200: {"description": "Entrada já registrada anteriormente"}}
+    responses={200: {"description": "Entrada já registrada anteriormente"}},
 )
 def registrar_entrada(
     dados: EntradaEstoqueSchema,
     response: Response,
     lote_id: int = Path(ge=1),
     session: Session = Depends(pegar_sessao),
-    usuario_atual: Usuario = Depends(exigir_farmaceutico)
+    usuario_atual: Usuario = Depends(exigir_farmaceutico),
 ):
-    chave = str(dados.chave_operacao)
-    usuario_id = usuario_atual.id
-
-    try:
-        existente = session.query(Movimentacao).filter(
-            Movimentacao.chave_operacao == chave
-        ).first()
-
-        if existente is not None:
-            resposta = _validar_reenvio_entrada(
-                existente, dados, lote_id, usuario_id
-            )
-            response.status_code = 200
-            return resposta
-
-        lote = session.query(Lote).filter(
-            Lote.id == lote_id
-        ).first()
-
-        if lote is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Lote não encontrado."
-            )
-
-        nova_entrada = Movimentacao(
-            medicamento_id=lote.medicamento_id,
-            lote_id=lote.id,
-            usuario_id=usuario_id,
-            chave_operacao=chave,
-            tipo_movimentacao="entrada",
-            quantidade=dados.quantidade,
-            data_movimentacao=datetime.now(timezone.utc).replace(tzinfo=None),
-            descricao=dados.descricao
-        )
-
-        session.add(nova_entrada)
-        session.flush()
-
-        alterados = session.query(Lote).filter(
-            Lote.id == lote_id,
-            Lote.medicamento_id == lote.medicamento_id,
-            Lote.quantidade <= 9_223_372_036_854_775_807 - dados.quantidade
-        ).update(
-            {Lote.quantidade: Lote.quantidade + dados.quantidade},
-            synchronize_session=False
-        )
-
-        if alterados != 1:
-            raise HTTPException(
-                status_code=409,
-                detail="Entrada bloqueada: lote alterado ou limite de saldo excedido."
-            )
-
-        resposta = _movimentacao_para_resposta(nova_entrada)
-        session.commit()
-        return resposta
-
-    except HTTPException:
-        session.rollback()
-        raise
-
-    except IntegrityError:
-        session.rollback()
-
-        try:
-            existente = session.query(Movimentacao).filter(
-                Movimentacao.chave_operacao == chave
-            ).first()
-
-            if existente is not None:
-                resposta = _validar_reenvio_entrada(
-                    existente, dados, lote_id, usuario_id
-                )
-                response.status_code = 200
-                return resposta
-
-        except SQLAlchemyError:
-            session.rollback()
-            raise HTTPException(
-                status_code=503,
-                detail="Estoque indisponível. Reenvie usando a mesma chave."
-            )
-
-        raise HTTPException(
-            status_code=409,
-            detail="Conflito ao registrar a entrada. Consulte os dados e tente novamente."
-        )
-
-    except OperationalError:
-        session.rollback()
-        raise HTTPException(
-            status_code=503,
-            detail="Estoque indisponível. Reenvie usando a mesma chave."
-        )
-
-    except SQLAlchemyError:
-        session.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Não foi possível registrar a entrada."
-        )
-
-def _fuso_hospital():
-    try:
-        return ZoneInfo("America/Sao_Paulo")
-    except ZoneInfoNotFoundError:
-        raise HTTPException(
-            status_code=503,
-            detail="Configuração de horário indisponível. Saída não realizada."
-        )
-
-
-def _agora_hospital():
-    return datetime.now(_fuso_hospital())
-
-
-def _saida_para_resposta(movimentacao, lote):
-    resposta = _movimentacao_para_resposta(movimentacao)
-
-    dia_da_saida = (
-        movimentacao.data_movimentacao
-        .replace(tzinfo=timezone.utc)
-        .astimezone(_fuso_hospital())
-        .date()
-    )
-
-    resposta["aviso"] = (
-        "Este lote vence hoje."
-        if lote.data_validade.date() == dia_da_saida
-        else None
-    )
-
-    return resposta
-
-
-def _validar_reenvio_saida(existente, dados, lote_id, usuario_id, session):
-    mesma_operacao = (
-        existente.lote_id == lote_id
-        and existente.usuario_id == usuario_id
-        and existente.tipo_movimentacao == "saida"
-        and existente.quantidade == dados.quantidade
-        and existente.descricao == dados.descricao
-    )
-
-    if not mesma_operacao:
-        raise HTTPException(
-            status_code=409,
-            detail="Chave de operação já utilizada com outros dados."
-        )
-
-    lote = session.get(Lote, existente.lote_id)
-
-    if lote is None:
-        raise HTTPException(
-            status_code=409,
-            detail="Lote da movimentação indisponível."
-        )
-
-    return _saida_para_resposta(existente, lote)
+    return _registrar_movimentacao(dados, response, lote_id, session, usuario_atual.id)
 
 
 @estoque_route.post(
     "/lotes/{lote_id}/saidas",
     status_code=201,
-    responses={200: {"description": "Saída já registrada anteriormente"}}
+    responses={200: {"description": "Saída já registrada anteriormente"}},
 )
 def registrar_saida(
     dados: SaidaEstoqueSchema,
     response: Response,
     lote_id: int = Path(ge=1),
     session: Session = Depends(pegar_sessao),
-    usuario_atual: Usuario = Depends(exigir_registro_saida)
+    usuario_atual: Usuario = Depends(exigir_registro_saida),
 ):
-    chave = str(dados.chave_operacao)
-    usuario_id = usuario_atual.id
+    return _registrar_movimentacao(dados, response, lote_id, session, usuario_atual.id)
 
-    try:
-        existente = session.query(Movimentacao).filter(
-            Movimentacao.chave_operacao == chave
-        ).first()
-
-        if existente is not None:
-            resposta = _validar_reenvio_saida(
-                existente, dados, lote_id, usuario_id, session
-            )
-            response.status_code = 200
-            return resposta
-
-        lote = session.get(Lote, lote_id)
-
-        if lote is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Lote não encontrado."
-            )
-
-        agora = _agora_hospital()
-
-        if lote.data_validade.date() < agora.date():
-            raise HTTPException(
-                status_code=409,
-                detail="Lote vencido. Saída bloqueada."
-            )
-
-        nova_saida = Movimentacao(
-            medicamento_id=lote.medicamento_id,
-            lote_id=lote.id,
-            usuario_id=usuario_id,
-            chave_operacao=chave,
-            tipo_movimentacao="saida",
-            quantidade=dados.quantidade,
-            data_movimentacao=agora.astimezone(timezone.utc).replace(tzinfo=None),
-            descricao=dados.descricao
-        )
-
-        session.add(nova_saida)
-        session.flush()
-
-        # A gravação pode ter esperado outra transação: confira o dia novamente.
-        agora = _agora_hospital()
-
-        nova_saida.data_movimentacao = (
-            agora.astimezone(timezone.utc).replace(tzinfo=None)
-        )
-
-        alterados = session.query(Lote).filter(
-            Lote.id == lote_id,
-            Lote.medicamento_id == lote.medicamento_id,
-            Lote.data_validade == lote.data_validade,
-            Lote.data_validade >= datetime.combine(agora.date(), time.min),
-            Lote.quantidade >= dados.quantidade
-        ).update(
-            {Lote.quantidade: Lote.quantidade - dados.quantidade},
-            synchronize_session=False
-        )
-
-        if alterados != 1:
-            raise HTTPException(
-                status_code=409,
-                detail="Saldo insuficiente, lote vencido ou cadastro alterado. Consulte o lote."
-            )
-
-        resposta = _saida_para_resposta(nova_saida, lote)
-        session.commit()
-        return resposta
-
-    except HTTPException:
-        session.rollback()
-        raise
-
-    except IntegrityError:
-        session.rollback()
-
-        try:
-            existente = session.query(Movimentacao).filter(
-                Movimentacao.chave_operacao == chave
-            ).first()
-
-            if existente is not None:
-                resposta = _validar_reenvio_saida(
-                    existente, dados, lote_id, usuario_id, session
-                )
-                response.status_code = 200
-                return resposta
-
-        except SQLAlchemyError:
-            session.rollback()
-            raise HTTPException(
-                status_code=503,
-                detail="Estoque indisponível. Reenvie usando a mesma chave."
-            )
-
-        raise HTTPException(
-            status_code=409,
-            detail="Conflito ao registrar a saída. Consulte os dados e tente novamente."
-        )
-
-    except OperationalError:
-        session.rollback()
-        raise HTTPException(
-            status_code=503,
-            detail="Estoque indisponível. Reenvie usando a mesma chave."
-        )
-
-    except SQLAlchemyError:
-        session.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Não foi possível registrar a saída."
-        )
 
 @estoque_route.get("/lotes/{lote_id}/movimentacoes")
 def listar_movimentacoes_lote(
@@ -764,20 +374,17 @@ def listar_movimentacoes_lote(
                 detail="Lote não encontrado."
             )
 
-        consulta = session.query(Movimentacao).filter(
+        consulta = _consulta_movimentacoes().where(
             Movimentacao.lote_id == lote_id
         )
 
         if antes_id is not None:
-            consulta = consulta.filter(
+            consulta = consulta.where(
                 Movimentacao.id < antes_id
             )
 
         registros = (
-            consulta
-            .order_by(Movimentacao.id.desc())
-            .limit(limite + 1)
-            .all()
+            session.execute(consulta.order_by(Movimentacao.id.desc()).limit(limite + 1)).all()
         )
 
         tem_mais = len(registros) > limite
@@ -785,11 +392,11 @@ def listar_movimentacoes_lote(
 
         return {
             "itens": [
-                _movimentacao_para_resposta(registro)
-                for registro in pagina
+                _movimentacao_para_resposta(movimento, nome_destino)
+                for movimento, nome_destino in pagina
             ],
             "proximo_antes_id": (
-                pagina[-1].id if tem_mais else None
+                pagina[-1][0].id if tem_mais else None
             )
         }
 
@@ -805,19 +412,33 @@ def consultar_resumo_estoque(
     limite: int = Query(default=20, ge=1, le=100),
     apos_id: int | None = Query(default=None, ge=1),
     session: Session = Depends(pegar_sessao),
-    usuario_atual: Usuario = Depends(pegar_usuario_atual)
+    usuario_atual: Usuario = Depends(pegar_usuario_atual),
+    grupo: Annotated[GrupoItem, Query()] = "medicamento",
 ):
     try:
         hoje = _agora_hospital().date()
         inicio_hoje = datetime.combine(hoje, time.min)
         inicio_amanha = inicio_hoje + timedelta(days=1)
 
-        consulta = (
-            session.query(
+        itens = (
+            select(
                 Medicamento.id,
                 Medicamento.nome,
+                Medicamento.grupo,
+                Medicamento.categoria_id,
                 Medicamento.dosagem,
                 Medicamento.unidade_dosagem,
+                Medicamento.unidade_controle,
+            )
+            .where(Medicamento.grupo == grupo)
+        )
+        if apos_id is not None:
+            itens = itens.where(Medicamento.id > apos_id)
+        pagina_itens = itens.order_by(Medicamento.id).limit(limite + 1).subquery()
+
+        consulta = (
+            select(
+                pagina_itens,
                 func.coalesce(
                     func.sum(Lote.quantidade), 0
                 ).label("quantidade_total"),
@@ -844,24 +465,11 @@ def consultar_resumo_estoque(
                     ), 0
                 ).label("quantidade_vence_hoje")
             )
-            .outerjoin(Lote, Lote.medicamento_id == Medicamento.id)
-            .group_by(
-                Medicamento.id,
-                Medicamento.nome,
-                Medicamento.dosagem,
-                Medicamento.unidade_dosagem
-            )
+            .outerjoin(Lote, Lote.medicamento_id == pagina_itens.c.id)
+            .group_by(*pagina_itens.c)
+            .order_by(pagina_itens.c.id)
         )
-
-        if apos_id is not None:
-            consulta = consulta.filter(Medicamento.id > apos_id)
-
-        registros = (
-            consulta
-            .order_by(Medicamento.id)
-            .limit(limite + 1)
-            .all()
-        )
+        registros = session.execute(consulta).all()
 
         tem_mais = len(registros) > limite
         pagina = registros[:limite]
@@ -872,8 +480,11 @@ def consultar_resumo_estoque(
                 {
                     "id": registro.id,
                     "nome": registro.nome,
+                    "grupo": registro.grupo,
+                    "categoria_id": registro.categoria_id,
                     "dosagem": registro.dosagem,
                     "unidade_dosagem": registro.unidade_dosagem,
+                    "unidade_controle": registro.unidade_controle,
                     "quantidade_total": registro.quantidade_total,
                     "quantidade_vencida": registro.quantidade_vencida,
                     "quantidade_nao_vencida": (

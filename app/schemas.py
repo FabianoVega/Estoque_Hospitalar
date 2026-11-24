@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field, field_validator, ConfigDict, FutureDate, EmailStr
-from typing import Optional, Literal
+from datetime import date
+from typing import Annotated, Literal
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, ConfigDict, EmailStr
 from uuid import UUID
-from unicodedata import category
+from unicodedata import category, normalize
 
 
 
@@ -35,9 +36,7 @@ class UsuarioSchema(CredenciaisSchema):
     @field_validator("nome", mode="before")
     @classmethod
     def limpar_nome(cls, valor):
-        if isinstance(valor, str):
-            return valor.strip()
-        return valor
+        return limpar_rotulo(valor)
 
     @field_validator("senha")
     @classmethod
@@ -60,36 +59,89 @@ class UsuarioSchema(CredenciaisSchema):
 class LoginSchema(CredenciaisSchema):
     pass
 
-class MedicamentoSchema(BaseModel):
-    @field_validator ("nome", mode="before")
-    @classmethod
-    def limpar_nome(cls, valor):
-        if isinstance(valor, str):
-            return valor.strip()
-        return valor
-    nome: str = Field(min_length=1, max_length=100)
-    descricao: Optional[str]= ""
-    dosagem: float = Field(gt=0, allow_inf_nan=False) #impede valores menores ou igual a 0 e valores nao numericos
-    unidade_dosagem: str  # mg, ml, g, etc.
-
-    class Config:
-        from_attributes = True
+def texto_para_banco(valor):
+    if isinstance(valor, str) and (
+        "\x00" in valor or any(category(caractere) == "Cs" for caractere in valor)
+    ):
+        raise ValueError("Texto contém caractere não permitido.")
+    return valor
 
 
+def limpar_rotulo(valor):
+    if isinstance(valor, str):
+        valor = normalize("NFC", valor.strip())
+        if any(category(caractere) in ("Cc", "Cs") for caractere in valor):
+            raise ValueError("Texto contém caractere não permitido.")
+    return valor
+
+
+GrupoItem = Literal["medicamento", "material"]
+IdCadastro = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
+Rotulo = Annotated[str, BeforeValidator(limpar_rotulo), Field(min_length=1, max_length=100)]
+Unidade = Annotated[str, BeforeValidator(limpar_rotulo), Field(min_length=1, max_length=50)]
+Descricao = Annotated[str, BeforeValidator(texto_para_banco), Field(max_length=2000)]
+
+
+class CadastroAuxiliarSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nome: Rotulo
+
+
+class CategoriaItemSchema(CadastroAuxiliarSchema):
+    grupo: GrupoItem
+
+
+class CadastroAtivoSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ativo: bool = Field(strict=True)
+
+
+class LocalDestinoRespostaSchema(BaseModel):
+    id: int
+    nome: str
+    ativo: bool
+
+
+class CategoriaRespostaSchema(LocalDestinoRespostaSchema):
+    grupo: GrupoItem
+
+
+class ItemSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nome: Rotulo
+    descricao: Descricao | None = ""
+
+
+class MedicamentoSchema(ItemSchema):
+    categoria_id: IdCadastro | None = None
+    dosagem: float = Field(gt=0, allow_inf_nan=False, strict=True)
+    unidade_dosagem: Unidade
+
+
+class MaterialSchema(ItemSchema):
+    categoria_id: IdCadastro
+    unidade_controle: Unidade
+    especificacao: Annotated[str, BeforeValidator(limpar_rotulo), Field(max_length=200)] = ""
+
+
+class ItemRespostaSchema(BaseModel):
+    id: int
+    nome: str
+    descricao: str | None
+    grupo: GrupoItem
+    categoria_id: int | None
+    dosagem: float | None
+    unidade_dosagem: str | None
+    unidade_controle: str | None
+    especificacao: str | None
+    possui_lotes: bool
+    possui_movimentacoes: bool
 
 
 class LoteSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-    numero_lote: str = Field(min_length=1, max_length=100)
-    data_validade: FutureDate
-
-    @field_validator("numero_lote", mode="before")
-    @classmethod
-    def limpar_numero_lote(cls, valor):
-        if isinstance(valor, str):
-            return valor.strip()
-        return valor
+    numero_lote: Rotulo
+    data_validade: date | None = None
 
 class MovimentacaoSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -101,12 +153,13 @@ class MovimentacaoSchema(BaseModel):
         gt=0,
         le=1_000_000
     )
-    descricao: str = Field(default="", max_length=500)   
+    descricao: Annotated[str, BeforeValidator(texto_para_banco), Field(max_length=500)] = ""
 
 class EntradaEstoqueSchema(MovimentacaoSchema):
     tipo_movimentacao: Literal["entrada"] = "entrada"
 class SaidaEstoqueSchema(MovimentacaoSchema):
     tipo_movimentacao: Literal["saida"] = "saida"
+    local_destino_id: IdCadastro
 
 class UsuarioRespostaSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)

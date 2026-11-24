@@ -3,8 +3,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import jwt
 from fastapi import HTTPException
-from jose import jwt
 from pydantic import ValidationError
 from sqlalchemy import create_engine, event
 from sqlalchemy.exc import SQLAlchemyError
@@ -208,7 +208,8 @@ class TestAutenticacao(unittest.TestCase):
 
     def test_login_preserva_senha_curta_legada(self):
         usuario = self.sessao.get(Usuario, self.usuario_id)
-        usuario.senha = security.gerar_hash("123")
+        # Fixture criada pelo Passlib 1.7.4, usado antes desta versão.
+        usuario.senha = "$2b$12$qw5yDhlpF8OtGmeTXC0JuOVShr5ImSOjjpRtBuUNjLsPzBk0vZl/e"
         self.sessao.commit()
 
         resposta = self._login(senha="123")
@@ -249,6 +250,18 @@ class TestAutenticacao(unittest.TestCase):
                 )
         self.assertEqual(erro.exception.status_code, 503)
         self.assertEqual(self.sessao.query(Usuario).count(), 1)
+
+    def test_token_legado_hs256_permanece_valido(self):
+        token = (
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+            "eyJzdWIiOiIxMCIsImV4cCI6MTkwNzc2NjAwMH0."
+            "FOBzEqEZRhydBheo2Na9G8VDNahXalJb4Ro-YEqc0-U"
+        )
+        chave = "uma-chave-ficticia-com-mais-de-32-bytes-para-testes"
+        # Token gerado pelo python-jose, com relógio fixado antes da expiração da fixture.
+        with patch.object(security, "SECRET_KEY", chave), patch("jwt.api_jwt.datetime") as relogio:
+            relogio.now.return_value = datetime(2030, 6, 15, 14, tzinfo=timezone.utc)
+            self.assertEqual(security.decodificar_token(token), {"sub": "10", "exp": 1907766000})
 
     def test_token_com_outra_assinatura_e_rejeitado(self):
         token = jwt.encode(

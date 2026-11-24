@@ -1,10 +1,10 @@
-from sqlalchemy import UniqueConstraint, create_engine, Column, Integer, String, DateTime, ForeignKey, Float, Boolean, Text, event
+from sqlalchemy import UniqueConstraint, create_engine, Column, Integer, String, DateTime, ForeignKey, Float, Boolean, Text, event, Index, text, true
 from sqlalchemy.orm import declarative_base
 from sqlalchemy import CheckConstraint, ForeignKeyConstraint
 from database.configuracao import DATABASE_URL
 
 # conexão do banco
-db = create_engine(DATABASE_URL)
+db = create_engine(DATABASE_URL, hide_parameters=True, pool_pre_ping=True)
 
 
 def ativar_chaves_estrangeiras(conexao, registro):
@@ -50,23 +50,80 @@ class Usuario(Base):
         self.funcao = funcao
         self.ativo = ativo 
 
+SALDO_MAXIMO = 2_147_483_647
+
+
+class CategoriaItem(Base):
+    __tablename__ = "categorias_itens"
+    __table_args__ = (
+        UniqueConstraint("grupo", "nome_chave", name="uix_categoria_grupo_nome"),
+        UniqueConstraint("id", "grupo", name="uix_categoria_id_grupo"),
+        CheckConstraint("grupo IN ('medicamento', 'material')", name="ck_categoria_grupo"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    grupo = Column(String(20), nullable=False)
+    nome = Column(String(100), nullable=False)
+    nome_chave = Column(String(300), nullable=False)
+    ativo = Column(Boolean, nullable=False, server_default=true())
+
+
+class LocalDestino(Base):
+    __tablename__ = "locais_destino"
+    __table_args__ = (
+        UniqueConstraint("nome_chave", name="uix_local_destino_nome"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    nome = Column(String(100), nullable=False)
+    nome_chave = Column(String(300), nullable=False)
+    ativo = Column(Boolean, nullable=False, server_default=true())
+
+
+class AuditoriaAcesso(Base):
+    __tablename__ = "auditoria_acessos"
+
+    id = Column(Integer, primary_key=True)
+    administrador_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    funcao_anterior = Column(String(100), nullable=False)
+    ativo_anterior = Column(Boolean, nullable=True)
+    funcao_nova = Column(String(100), nullable=False)
+    ativo_novo = Column(Boolean, nullable=False)
+    data_alteracao = Column(DateTime(timezone=True), nullable=False)
+
+
 class Medicamento(Base):
     __tablename__ = "medicamentos"
 
     __table_args__ = (
         UniqueConstraint('nome', 'dosagem', name='uix_nome_dosagem'),
+        UniqueConstraint(
+            "nome", "unidade_controle", "especificacao",
+            name="uix_material_nome_unidade_especificacao"
+        ),
+        ForeignKeyConstraint(
+            ["categoria_id", "grupo"], ["categorias_itens.id", "categorias_itens.grupo"],
+            name="fk_item_categoria_grupo"
+        ),
+        CheckConstraint(
+            "(grupo = 'medicamento' AND dosagem IS NOT NULL "
+            "AND unidade_dosagem IS NOT NULL AND unidade_controle IS NULL AND especificacao IS NULL) "
+            "OR (grupo = 'material' AND dosagem IS NULL AND unidade_dosagem IS NULL "
+            "AND unidade_controle IS NOT NULL AND especificacao IS NOT NULL AND categoria_id IS NOT NULL)",
+            name="ck_item_campos_grupo"
+        ),
+        Index("ix_medicamentos_grupo_categoria_id", "grupo", "categoria_id", "id"),
     )
     id = Column(Integer, primary_key=True, autoincrement=True, nullable=False)
     nome = Column(String(100), nullable=False)
     descricao = Column(Text, nullable=True)
-    dosagem = Column(Float, nullable=False)
-    unidade_dosagem = Column(String(50), nullable=False) #mg, ml, g, etc.
-
-    def __init__(self, nome, descricao="", dosagem=0.0, unidade_dosagem=""):
-        self.nome = nome
-        self.descricao = descricao
-        self.dosagem = dosagem
-        self.unidade_dosagem = unidade_dosagem
+    dosagem = Column(Float, nullable=True)
+    unidade_dosagem = Column(String(50), nullable=True)
+    grupo = Column(String(20), nullable=False, server_default=text("'medicamento'"))
+    categoria_id = Column(Integer, nullable=True)
+    unidade_controle = Column(String(50), nullable=True)
+    especificacao = Column(String(200), nullable=True)
 
 
 class Lote(Base):
@@ -87,6 +144,10 @@ class Lote(Base):
             "quantidade >= 0",
             name="ck_lotes_quantidade_nao_negativa"
         ),
+        CheckConstraint(
+            f"quantidade <= {SALDO_MAXIMO}",
+            name="ck_lotes_quantidade_limite"
+        ),
     )
 
     id = Column(
@@ -102,7 +163,7 @@ class Lote(Base):
         nullable=False
     )
     numero_lote = Column(String(100), nullable=False)
-    data_validade = Column(DateTime, nullable=False)
+    data_validade = Column(DateTime, nullable=True)
     quantidade = Column(Integer, nullable=False, default=0)
 
     def __init__(
@@ -139,6 +200,10 @@ class Movimentacao(Base):
             "tipo_movimentacao IN ('entrada', 'saida')",
             name="ck_movimentacao_tipo"
         ),
+        CheckConstraint(
+            "tipo_movimentacao = 'saida' OR local_destino_id IS NULL",
+            name="ck_movimentacao_destino_saida"
+        ),
     )
 
     id = Column(
@@ -165,6 +230,9 @@ class Movimentacao(Base):
     descricao = Column(Text, nullable=True)
     quantidade = Column(Integer, nullable=False)
     data_movimentacao = Column(DateTime, nullable=False)
+    local_destino_id = Column(
+        Integer, ForeignKey("locais_destino.id", name="fk_movimentacao_local_destino"), nullable=True
+    )
 
     def __init__(
         self,
@@ -175,7 +243,8 @@ class Movimentacao(Base):
         tipo_movimentacao,
         quantidade,
         data_movimentacao,
-        descricao=""
+        descricao="",
+        local_destino_id=None
     ):
         self.medicamento_id = medicamento_id
         self.lote_id = lote_id
@@ -185,3 +254,4 @@ class Movimentacao(Base):
         self.quantidade = quantidade
         self.data_movimentacao = data_movimentacao
         self.descricao = descricao
+        self.local_destino_id = local_destino_id

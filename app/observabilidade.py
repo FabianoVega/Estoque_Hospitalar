@@ -64,6 +64,7 @@ def configurar_observabilidade(app: FastAPI):
             resposta = _resposta_falha(500, codigo)
 
         resposta.headers["X-Request-ID"] = codigo
+        resposta.headers["Cache-Control"] = "no-store"
 
         evento = {
             "instante": datetime.now(timezone.utc).isoformat(),
@@ -112,7 +113,7 @@ def configurar_observabilidade(app: FastAPI):
         }
         detalhes = [
             {
-                "loc": item["loc"],
+                "loc": item["loc"][:-1] if item["type"] == "extra_forbidden" else item["loc"],
                 "msg": mensagens.get(item["type"], "Valor inválido.")
             }
             for item in erro.errors()[:20]

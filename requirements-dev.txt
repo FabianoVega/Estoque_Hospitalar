@@ -1,4 +1,4 @@
 -r requirements.txt
 
 # Cliente utilizado pelos testes HTTP
-httpx==0.28.1
+httpx2==2.16.2

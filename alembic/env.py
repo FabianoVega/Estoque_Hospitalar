@@ -75,6 +75,7 @@ def run_migrations_online() -> None:
     connectable = create_engine(
         DATABASE_URL,
         poolclass=pool.NullPool,
+        hide_parameters=True,
     )
 
     with connectable.connect() as connection:
