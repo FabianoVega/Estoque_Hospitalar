@@ -99,7 +99,8 @@ class TestPerfilHTTP(unittest.TestCase):
         self.assertEqual(resposta.json(), {
             "id": self.usuario_id,
             "nome": "Farmacêutico fictício",
-            "funcao": "farmaceutico"
+            "funcao": "farmaceutico",
+            "admin": False,
         })
 
     def test_usuario_inativado_bloqueia_token_ja_emitido(self):
@@ -117,6 +118,16 @@ class TestPerfilHTTP(unittest.TestCase):
 
         self.assertEqual(resposta.status_code, 403)
         self.assertNotIn("nome", resposta.json())
+
+    def test_perfil_informa_administrador_sem_expor_credenciais(self):
+        with Session(self.motor) as sessao:
+            usuario = sessao.get(Usuario, self.usuario_id)
+            usuario.admin = True
+            sessao.commit()
+        resposta = self.client.get("/auth/me", headers=self._autorizacao())
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIs(resposta.json()["admin"], True)
+        self.assertEqual(set(resposta.json()), {"id", "nome", "funcao", "admin"})
 
 
 if __name__ == "__main__":

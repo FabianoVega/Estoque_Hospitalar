@@ -88,6 +88,19 @@ def exigir_administrador(
 
     return usuario
 
+
+def exigir_gestao_cadastros(
+    usuario: Usuario = Depends(pegar_usuario_atual)
+):
+    if usuario.admin is not True and usuario.funcao != "farmaceutico":
+        raise HTTPException(
+            status_code=403,
+            detail="A gestão de categorias e locais de destino é restrita a farmacêuticos e administradores."
+        )
+
+    return usuario
+
+
 def exigir_registro_saida(
     usuario: Usuario = Depends(pegar_usuario_atual)
 ):

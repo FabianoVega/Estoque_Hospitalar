@@ -5,7 +5,7 @@ Atualizado em 24/11/2026. O escopo desta entrega é o backend para um hospital, 
 ## Backend concluído para integração
 
 - [x] Cadastro público pendente até a aprovação, com privilégios definidos no servidor.
-- [x] Administrador gerencia acesso e cadastros auxiliares. Farmacêutico gerencia medicamentos, materiais, lotes e entradas. Saídas são autorizadas para farmacêutico e enfermagem. Consulta tem acesso de leitura.
+- [x] Administrador gerencia acessos. Administrador e farmacêutico gerenciam categorias e locais de destino. Farmacêutico gerencia medicamentos, materiais, lotes e entradas. Saídas são autorizadas para farmacêutico e enfermagem. Consulta tem acesso de leitura.
 - [x] Aprovação, mudança de perfil e desativação, com auditoria persistente da alteração. O teste HTTP confirmou reversão da mudança quando a auditoria falha e bloqueio do token enquanto a conta está desativada.
 - [x] Categorias por grupo e locais de destino cadastráveis. Registros inativos permanecem identificáveis e ficam fora das listas padrão.
 - [x] Materiais com unidade de controle, especificação opcional e categoria. Listagem de itens com filtros de grupo, categoria e nome.
@@ -20,12 +20,13 @@ Atualizado em 24/11/2026. O escopo desta entrega é o backend para um hospital, 
 
 ## Frontend e demonstração
 
-- [ ] Integrar a tela administrativa de usuários com liberação e atribuição de perfil.
-- [ ] Exibir a tela de conta aguardando liberação a partir de `ACESSO_NAO_LIBERADO`.
-- [ ] Adicionar o menu expansível **Cadastros** com **Categorias de itens** e **Locais de destino**.
-- [ ] Exibir o grupo, a categoria e os filtros no estoque. Integrar o formulário de materiais e as unidades de controle.
-- [ ] Selecionar o local de destino na saída, reutilizar o UUID em reenvios e mostrar o destino no histórico.
+- [x] Integrar a tela administrativa de usuários com liberação e atribuição de perfil.
+- [x] Exibir a tela de conta aguardando liberação a partir de `ACESSO_NAO_LIBERADO`.
+- [x] Adicionar o menu expansível **Cadastros** com **Categorias de itens** e **Locais de destino**.
+- [x] Exibir o grupo, a categoria e os filtros no estoque. Integrar o formulário de materiais e as unidades de controle.
+- [x] Selecionar o local de destino na saída, reutilizar o UUID em reenvios e mostrar o destino no histórico.
 - [ ] Conferir em tela o fluxo completo com os quatro perfis e a conta pendente.
+- [ ] Reduzir o pacote inicial do frontend, que ainda gera aviso de tamanho no build. As seções já são carregadas sob demanda.
 
 ## Antes de atualizar o ambiente de demonstração ou publicar
 

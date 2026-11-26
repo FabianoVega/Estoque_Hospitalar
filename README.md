@@ -7,7 +7,7 @@ Aplicação para um hospital acompanhar medicamentos e materiais de consumo por 
 | Perfil | Permissões na API |
 | --- | --- |
 | Administrador | Consulta o estoque, libera contas, atribui perfis e mantém categorias e locais de destino. |
-| Farmacêutico | Consulta e gerencia itens e lotes, registra entradas e saídas. |
+| Farmacêutico | Consulta e gerencia itens, lotes, categorias e locais de destino. Registra entradas e saídas. |
 | Enfermagem | Consulta o estoque e registra saídas. |
 | Consulta | Visualiza itens, lotes, saldos e histórico. |
 | Conta sem liberação | Aguarda aprovação para acessar o estoque. |
@@ -91,6 +91,35 @@ O [Swagger local](http://127.0.0.1:8000/docs) mostra o contrato e permite enviar
 O `medicamento_id` das respostas de lote e movimentação é o ID do item e também identifica materiais. O cadastro de medicamentos aceita a ficha anterior, com `categoria_id` opcional. Um `PUT` que omite essa categoria preserva o valor atual. Lotes e movimentações restringem alterações de identidade e exclusões. A classificação por categoria pode ser atualizada com o restante da ficha preservado.
 
 Cadastros auxiliares têm nomes estáveis para preservar a leitura dos históricos. Para substituir um destino, crie o novo e desative o antigo. Saídas anteriores à migração apresentam `null` no destino e permanecem consultáveis.
+
+## Executar e conferir o frontend
+
+Reinicie a API ao atualizar o backend: o perfil `GET /auth/me` agora inclui `admin`.
+Na pasta `frontend`, execute `npm.cmd install` na primeira instalação e
+`npm.cmd run dev` para abrir a interface local. O proxy padrão usa a API da porta 8000.
+
+O menu respeita o perfil operacional e o indicador administrativo. Farmacêuticos e
+administradores podem criar, ativar e desativar categorias e locais de destino em
+**Cadastros**. **Acessos e usuários** exige o perfil de administrador. Farmacêuticos
+gerenciam medicamentos, materiais e lotes. Enfermagem pode registrar saídas com
+destino ativo. O backend confere as permissões de cada operação.
+
+Execute `npm.cmd test` para os testes de contrato dos serviços e `npm.cmd run build`
+para conferir TypeScript e gerar o frontend. Os testes de contrato simulam as respostas
+HTTP, sem acessar o banco. A conferência no navegador fica com o usuário.
+
+Uma movimentação cuja resposta se perdeu fica guardada na mesma aba, por usuário,
+sem token ou senha. O botão de reenvio preserva chave, lote, quantidade, descrição e
+destino. Confirme a operação antes de fechar a aba. A visão geral usa a data do servidor
+e identifica que seus indicadores são limitados à página consultada.
+
+Para uma conferência isolada, `python -m tests.preview_frontend` usa somente um banco
+SQLite temporário com dados fictícios, na porta 8011. Nesse terminal de frontend,
+defina `$env:ESTOQUE_API_PROXY='http://127.0.0.1:8011'` antes de `npm.cmd run dev`.
+As contas fictícias são `admin@example.com`, `farmaceutico@example.com`,
+`enfermagem@example.com`, `consulta@example.com` e `pendente@example.com`, com senha
+`123`. Essas contas só existem nesse ambiente de conferência. Feche os dois processos
+ao terminar e remova a variável de proxy para voltar à API normal.
 
 ## Testes e atualização de uma instalação
 

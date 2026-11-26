@@ -75,13 +75,16 @@ class TestBackendHTTP(unittest.TestCase):
             leitura = 401 if perfil is None else 403 if perfil == "pendente" else 200
             falha = 401 if perfil is None else 403
             with self.subTest(perfil=perfil):
-                for caminho in ("/estoque/itens", "/estoque/medicamentos", "/estoque/resumo", "/cadastros/categorias"):
+                for caminho in ("/estoque/itens", "/estoque/medicamentos", "/estoque/resumo", "/estoque/lotes", "/cadastros/categorias"):
                     resposta = self._requisitar("GET", caminho, perfil)
                     self.assertEqual(resposta.status_code, leitura, resposta.text)
                 for recurso, permitido in (
                     ("entradas", perfil == "farmaceutico"),
                     ("saidas", perfil in ("farmaceutico", "enfermagem")),
                 ):
+                    tipo = "entrada" if recurso == "entradas" else "saida"
+                    lista = self._requisitar("GET", "/estoque/movimentacoes", perfil, params={"tipo": tipo})
+                    self.assertEqual(lista.status_code, 200 if permitido else falha, lista.text)
                     dados = {"chave_operacao": str(uuid4()), "quantidade": 1}
                     if recurso == "saidas":
                         dados["local_destino_id"] = 1
@@ -93,13 +96,77 @@ class TestBackendHTTP(unittest.TestCase):
                     {"nome": "Paracetamol", "dosagem": 500, "unidade_dosagem": "mg"},
                     201 if perfil == "farmaceutico" else falha,
                 )
-                self._enviar(
-                    "POST", "/cadastros/locais-destino", perfil, {"nome": "Recepção"},
-                    201 if perfil == "admin" else falha,
-                )
                 resposta = self._requisitar("GET", "/usuarios/", perfil)
                 self.assertEqual(resposta.status_code, 200 if perfil == "admin" else falha)
                 self.assertNotIn("senha", resposta.text)
+
+    def test_gestao_de_categorias_e_locais_tem_permissao_propria(self):
+        for caminho, complemento in (
+            ("/cadastros/categorias", {"grupo": "material"}),
+            ("/cadastros/locais-destino", {}),
+        ):
+            existente = self._enviar("POST", caminho, "admin", {"nome": "Cadastro inicial", **complemento}, 201)
+            for perfil in (None, "pendente", "admin", "farmaceutico", "enfermagem", "consulta"):
+                with self.subTest(caminho=caminho, perfil=perfil):
+                    pode_gerenciar = perfil in ("admin", "farmaceutico")
+                    falha = 401 if perfil is None else 403
+                    dados = {"nome": f"Cadastro {perfil}", **complemento}
+                    criado = self._enviar("POST", caminho, perfil, dados, 201 if pode_gerenciar else falha)
+                    registro_id = criado["id"] if pode_gerenciar else existente["id"]
+                    alterar = f"{caminho}/{registro_id}/ativo"
+                    desativado = self._enviar("PATCH", alterar, perfil, {"ativo": False}, 200 if pode_gerenciar else falha)
+                    if pode_gerenciar:
+                        self.assertFalse(desativado["ativo"])
+                        ativos = self._requisitar("GET", caminho, "enfermagem").json()
+                        self.assertNotIn(registro_id, [registro["id"] for registro in ativos])
+                        reativado = self._enviar("PATCH", alterar, perfil, {"ativo": True}, 200)
+                        self.assertTrue(reativado["ativo"])
+        self.assertEqual(self._requisitar("GET", "/usuarios/", "farmaceutico").status_code, 403)
+
+    def test_lista_geral_de_lotes_aplica_grupo_busca_literal_e_cursor(self):
+        medicamento = self._enviar(
+            "POST", "/estoque/adicionar_medicamento", "farmaceutico",
+            {"nome": "Paracetamol", "dosagem": 500, "unidade_dosagem": "mg"}, 201,
+        )
+        categoria = self._categoria("Luvas", "material")
+        material = self._enviar(
+            "POST", "/estoque/materiais", "farmaceutico",
+            {"nome": "Luva de procedimento", "categoria_id": categoria["id"], "unidade_controle": "par"}, 201,
+        )
+        lote_medicamento = self._enviar(
+            "POST", f"/estoque/itens/{medicamento['id']}/lotes", "farmaceutico",
+            {"numero_lote": "PAR-01", "data_validade": (date.today() + timedelta(days=30)).isoformat()}, 201,
+        )
+        lote_material = self._enviar(
+            "POST", f"/estoque/itens/{material['id']}/lotes", "farmaceutico",
+            {"numero_lote": "LUV-37%"}, 201,
+        )
+
+        url = "/estoque/lotes"
+        primeira = self._requisitar("GET", url, "consulta", params={"limite": 1})
+        self.assertEqual(primeira.status_code, 200, primeira.text)
+        pagina = primeira.json()
+        self.assertEqual(pagina["proximo_antes_id"], lote_material["id"])
+        self.assertEqual(pagina["itens"][0]["item"]["grupo"], "material")
+        self.assertIsNone(pagina["itens"][0]["data_validade"])
+        segunda = self._requisitar("GET", url, "consulta", params={
+            "limite": 1, "antes_id": pagina["proximo_antes_id"],
+        }).json()
+        self.assertEqual([lote["id"] for lote in segunda["itens"]], [lote_medicamento["id"]])
+        self.assertIsNone(segunda["proximo_antes_id"])
+        for grupo, busca, resultado in (
+            ("material", "procedimento", [lote_material["id"]]),
+            (None, "%", [lote_material["id"]]),
+            ("medicamento", "LUV-", []),
+        ):
+            filtros = {"busca": busca}
+            if grupo:
+                filtros["grupo"] = grupo
+            resposta = self._requisitar("GET", url, "consulta", params=filtros)
+            self.assertEqual(resposta.status_code, 200, resposta.text)
+            self.assertEqual([lote["id"] for lote in resposta.json()["itens"]], resultado)
+        for filtros in ({"busca": "  "}, {"limite": 101}, {"antes_id": -1}):
+            self.assertEqual(self._requisitar("GET", url, "consulta", params=filtros).status_code, 422)
 
     def test_material_categoria_filtros_e_movimentacao_com_destino(self):
         categoria = self._categoria("Luvas", "material")
@@ -134,7 +201,7 @@ class TestBackendHTTP(unittest.TestCase):
         lote = self._enviar("POST", lotes, "farmaceutico", {"numero_lote": "LUV-001"}, 201)
         self.assertIsNone(lote["data_validade"])
         base = f"/estoque/lotes/{lote['id']}"
-        self._enviar(
+        entrada = self._enviar(
             "POST", f"{base}/entradas", "farmaceutico", {"quantidade": 20, "chave_operacao": str(uuid4())}, 201
         )
         destino = self._destino("Enfermaria")
@@ -154,6 +221,33 @@ class TestBackendHTTP(unittest.TestCase):
         self._enviar("POST", saidas, "enfermagem", {**operacao, "chave_operacao": str(uuid4())}, 422)
         historico = self._requisitar("GET", f"{base}/movimentacoes", "consulta").json()["itens"]
         self.assertEqual([item["local_destino"] for item in historico], ["Enfermaria", None])
+        for tipo, perfil, esperado in (
+            ("entrada", "farmaceutico", entrada),
+            ("saida", "enfermagem", primeira),
+        ):
+            with self.subTest(listagem=tipo):
+                r = self._requisitar("GET", "/estoque/movimentacoes", perfil, params={
+                    "tipo": tipo, "grupo": "material", "busca": "LUV-001", "limite": 1,
+                })
+                self.assertEqual(r.status_code, 200, r.text)
+                pagina = r.json()
+                self.assertIsNone(pagina["proximo_antes_id"])
+                self.assertEqual([registro["id"] for registro in pagina["itens"]], [esperado["id"]])
+                registro = pagina["itens"][0]
+                self.assertEqual(registro["tipo_movimentacao"], tipo)
+                self.assertEqual(registro["local_destino"], esperado["local_destino"])
+                self.assertEqual(registro["item"]["id"], material["id"])
+                self.assertTrue(registro["data_movimentacao"].endswith("Z"))
+                self.assertNotIn("descricao", registro)
+                self.assertNotIn("usuario_id", registro)
+                self.assertNotIn("chave_operacao", registro)
+                vazio = self._requisitar("GET", "/estoque/movimentacoes", perfil, params={
+                    "tipo": tipo, "antes_id": esperado["id"],
+                })
+                self.assertEqual(vazio.json(), {"itens": [], "proximo_antes_id": None})
+        self.assertEqual(self._requisitar(
+            "GET", "/estoque/movimentacoes", "farmaceutico", params={"tipo": "outro"},
+        ).status_code, 422)
         resumo = self._requisitar("GET", "/estoque/resumo?grupo=material", "consulta").json()["itens"]
         self.assertEqual(resumo[0]["quantidade_nao_vencida"], 15)
         self.assertEqual(resumo[0]["unidade_controle"], "par")

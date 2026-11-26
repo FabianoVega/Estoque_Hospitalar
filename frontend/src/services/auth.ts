@@ -142,6 +142,7 @@ export type UsuarioAtual = {
   id: number
   nome: string
   funcao: string
+  admin: boolean
 }
 
 export class SessaoRecusada extends Error {}
@@ -182,7 +183,9 @@ export async function obterUsuarioAtual(
     typeof dados.nome !== 'string' ||
     dados.nome.trim() === '' ||
     !('funcao' in dados) ||
-    typeof dados.funcao !== 'string'
+    typeof dados.funcao !== 'string' ||
+    !('admin' in dados) ||
+    typeof dados.admin !== 'boolean'
   ) {
     throw new Error('O servidor retornou um perfil inesperado.')
   }
@@ -191,5 +194,6 @@ export async function obterUsuarioAtual(
     id: dados.id,
     nome: dados.nome,
     funcao: dados.funcao,
+    admin: dados.admin,
   }
 }

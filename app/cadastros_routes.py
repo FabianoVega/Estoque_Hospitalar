@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.dependences import exigir_administrador, pegar_sessao, pegar_usuario_atual
+from app.dependences import exigir_gestao_cadastros, pegar_sessao, pegar_usuario_atual
 from app.schemas import (
     CadastroAtivoSchema, CadastroAuxiliarSchema, CategoriaItemSchema,
     CategoriaRespostaSchema, GrupoItem, LocalDestinoRespostaSchema,
@@ -68,7 +68,7 @@ def listar_categorias(
 @cadastros_router.post("/categorias", status_code=201, response_model=CategoriaRespostaSchema)
 def cadastrar_categoria(
     dados: CategoriaItemSchema,
-    administrador: Usuario = Depends(exigir_administrador),
+    usuario: Usuario = Depends(exigir_gestao_cadastros),
     session: Session = Depends(pegar_sessao),
 ):
     return _cadastrar(session, CategoriaItem, dados)
@@ -78,7 +78,7 @@ def cadastrar_categoria(
 def alterar_atividade_categoria(
     dados: CadastroAtivoSchema,
     categoria_id: int = Path(gt=0),
-    administrador: Usuario = Depends(exigir_administrador),
+    usuario: Usuario = Depends(exigir_gestao_cadastros),
     session: Session = Depends(pegar_sessao),
 ):
     return _alterar_atividade(session, CategoriaItem, categoria_id, dados)
@@ -98,7 +98,7 @@ def listar_locais_destino(
 @cadastros_router.post("/locais-destino", status_code=201, response_model=LocalDestinoRespostaSchema)
 def cadastrar_local_destino(
     dados: CadastroAuxiliarSchema,
-    administrador: Usuario = Depends(exigir_administrador),
+    usuario: Usuario = Depends(exigir_gestao_cadastros),
     session: Session = Depends(pegar_sessao),
 ):
     return _cadastrar(session, LocalDestino, dados)
@@ -108,7 +108,7 @@ def cadastrar_local_destino(
 def alterar_atividade_local(
     dados: CadastroAtivoSchema,
     local_id: int = Path(gt=0),
-    administrador: Usuario = Depends(exigir_administrador),
+    usuario: Usuario = Depends(exigir_gestao_cadastros),
     session: Session = Depends(pegar_sessao),
 ):
     return _alterar_atividade(session, LocalDestino, local_id, dados)

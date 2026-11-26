@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link as RouterLink } from 'react-router'
+import { Link as RouterLink, useNavigate } from 'react-router'
 import {
   Alert,
   Box,
@@ -9,7 +9,6 @@ import {
   Typography,
 } from '@mui/material'
 import LocalHospitalOutlined from '@mui/icons-material/LocalHospitalOutlined'
-import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded'
 import { AvisoAcesso, ErroLogin, fazerLogin } from '../services/auth'
 import './Login.css'
 
@@ -19,6 +18,7 @@ type LoginProps = {
 }
 
 export default function Login({ onEntrar }: LoginProps) {
+  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
   const [tipoMensagem, setTipoMensagem] = useState<'error' | 'warning'>('error')
@@ -44,6 +44,11 @@ export default function Login({ onEntrar }: LoginProps) {
       setSenha('')
       onEntrar(token)
     } catch (erro) {
+      if (erro instanceof AvisoAcesso) {
+        setSenha('')
+        navigate('/aguardando-liberacao', { replace: true })
+        return
+      }
       setTipoMensagem(erro instanceof AvisoAcesso ? 'warning' : 'error')
       setMensagemErro(
         erro instanceof ErroLogin
@@ -64,7 +69,7 @@ export default function Login({ onEntrar }: LoginProps) {
 
       <Box className="login-brand-copy">
         <strong>Estoque hospitalar</strong>
-        <small>Controle de medicamentos</small>
+        <small>Medicamentos e materiais</small>
       </Box>
     </Box>
   )
@@ -86,7 +91,7 @@ export default function Login({ onEntrar }: LoginProps) {
           </Typography>
 
           <Typography className="login-apresentacao-texto">
-            Medicamentos, lotes e movimentações organizados em um só lugar.
+            Medicamentos, materiais, lotes e movimentações organizados em um só lugar.
           </Typography>
 
           <Box component="ul" className="login-features">
@@ -108,7 +113,7 @@ export default function Login({ onEntrar }: LoginProps) {
         </Box>
 
         <Typography className="login-apresentacao-rodape">
-          Sistema de controle de estoque de medicamentos.
+          Sistema de controle de estoque hospitalar.
         </Typography>
       </Box>
 
@@ -182,7 +187,6 @@ export default function Login({ onEntrar }: LoginProps) {
               type="submit"
               variant="contained"
               disabled={enviando}
-              endIcon={!enviando ? <ArrowForwardRounded /> : undefined}
               className="login-submit"
               fullWidth
             >

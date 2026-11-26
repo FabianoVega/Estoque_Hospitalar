@@ -84,7 +84,8 @@ class TestAutenticacao(unittest.TestCase):
         self.assertEqual(resposta, {
             "id": self.usuario_id,
             "nome": "Usuário fictício",
-            "funcao": "farmaceutico"
+            "funcao": "farmaceutico",
+            "admin": False,
         })    
     def test_cadastro_rejeita_dados_invalidos(self):
         casos = [

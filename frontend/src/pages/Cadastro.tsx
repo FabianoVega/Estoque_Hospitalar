@@ -69,7 +69,7 @@ export default function Cadastro() {
 
     if (bytesSenha > 72) {
       setMensagemErro(
-        'A senha ultrapassa 72 bytes. Acentos e emojis podem ocupar mais de um byte.',
+        'Essa senha é longa demais. Escolha uma senha um pouco mais curta.',
       )
       return
     }

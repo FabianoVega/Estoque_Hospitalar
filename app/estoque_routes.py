@@ -1,14 +1,17 @@
 from datetime import datetime, time, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.dependences import exigir_farmaceutico, exigir_registro_saida, pegar_sessao, pegar_usuario_atual
-from app.schemas import EntradaEstoqueSchema, GrupoItem, LoteSchema, SaidaEstoqueSchema
+from app.schemas import (
+    EntradaEstoqueSchema, GrupoItem, LoteSchema, PaginaLotesSchema,
+    PaginaMovimentacoesSchema, SaidaEstoqueSchema, limpar_rotulo,
+)
 from database.model import SALDO_MAXIMO, LocalDestino, Lote, Medicamento, Movimentacao, Usuario
 
 estoque_route = APIRouter(prefix="/estoque", tags=["estoque"])
@@ -22,6 +25,64 @@ def _lote_para_resposta(lote: Lote):
         "data_validade": lote.data_validade.date().isoformat() if lote.data_validade else None,
         "quantidade": lote.quantidade
     }
+
+
+_colunas_item_listagem = load_only(
+    Medicamento.id, Medicamento.nome, Medicamento.grupo, Medicamento.dosagem,
+    Medicamento.unidade_dosagem, Medicamento.unidade_controle, Medicamento.especificacao,
+)
+BuscaEstoque = Annotated[str | None, Query(min_length=1, max_length=100)]
+LimiteListagem = Annotated[int, Query(ge=1, le=100)]
+CursorEstoque = Annotated[int | None, Query(ge=1, le=2_147_483_647)]
+
+
+def _filtrar_listagem(consulta, grupo, busca):
+    if grupo is not None:
+        consulta = consulta.where(Medicamento.grupo == grupo)
+    if busca is not None:
+        try:
+            termo = limpar_rotulo(busca)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Informe um item ou lote válido para a busca.") from None
+        if not termo:
+            raise HTTPException(status_code=422, detail="Informe um item ou lote para a busca.")
+        consulta = consulta.where(or_(
+            Medicamento.nome.icontains(termo, autoescape=True),
+            Lote.numero_lote.icontains(termo, autoescape=True),
+        ))
+    return consulta
+
+
+@estoque_route.get("/lotes", response_model=PaginaLotesSchema)
+def listar_lotes_estoque(
+    grupo: GrupoItem | None = None,
+    busca: BuscaEstoque = None,
+    limite: LimiteListagem = 20,
+    antes_id: CursorEstoque = None,
+    session: Session = Depends(pegar_sessao),
+    usuario_atual: Usuario = Depends(pegar_usuario_atual),
+):
+    consulta = (
+        select(Lote, Medicamento)
+        .join(Medicamento, Medicamento.id == Lote.medicamento_id)
+        .options(_colunas_item_listagem)
+    )
+    consulta = _filtrar_listagem(consulta, grupo, busca)
+    if antes_id is not None:
+        consulta = consulta.where(Lote.id < antes_id)
+    try:
+        registros = session.execute(consulta.order_by(Lote.id.desc()).limit(limite + 1)).all()
+        pagina = registros[:limite]
+        return {
+            "itens": [
+                {**_lote_para_resposta(lote), "item": item}
+                for lote, item in pagina
+            ],
+            "proximo_antes_id": pagina[-1][0].id if len(registros) > limite else None,
+        }
+    except SQLAlchemyError:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="Não foi possível consultar os lotes.")
 
 
 @estoque_route.post(
@@ -355,6 +416,60 @@ def registrar_saida(
     usuario_atual: Usuario = Depends(exigir_registro_saida),
 ):
     return _registrar_movimentacao(dados, response, lote_id, session, usuario_atual.id)
+
+
+@estoque_route.get("/movimentacoes", response_model=PaginaMovimentacoesSchema)
+def listar_movimentacoes_estoque(
+    tipo: Literal["entrada", "saida"],
+    grupo: GrupoItem | None = None,
+    busca: BuscaEstoque = None,
+    limite: LimiteListagem = 20,
+    antes_id: CursorEstoque = None,
+    session: Session = Depends(pegar_sessao),
+    usuario_atual: Usuario = Depends(pegar_usuario_atual),
+):
+    if tipo == "entrada":
+        exigir_farmaceutico(usuario_atual)
+    else:
+        exigir_registro_saida(usuario_atual)
+
+    consulta = (
+        select(
+            Movimentacao.id, Movimentacao.tipo_movimentacao, Movimentacao.quantidade,
+            Movimentacao.data_movimentacao, Lote.numero_lote,
+            LocalDestino.nome.label("local_destino"), Medicamento,
+        )
+        .select_from(Movimentacao)
+        .join(Lote, Lote.id == Movimentacao.lote_id)
+        .join(Medicamento, Medicamento.id == Lote.medicamento_id)
+        .outerjoin(LocalDestino, LocalDestino.id == Movimentacao.local_destino_id)
+        .where(Movimentacao.tipo_movimentacao == tipo)
+        .options(_colunas_item_listagem)
+    )
+    consulta = _filtrar_listagem(consulta, grupo, busca)
+    if antes_id is not None:
+        consulta = consulta.where(Movimentacao.id < antes_id)
+    try:
+        registros = session.execute(consulta.order_by(Movimentacao.id.desc()).limit(limite + 1)).all()
+        pagina = registros[:limite]
+        return {
+            "itens": [
+                {
+                    "id": registro.id,
+                    "tipo_movimentacao": registro.tipo_movimentacao,
+                    "numero_lote": registro.numero_lote,
+                    "quantidade": registro.quantidade,
+                    "data_movimentacao": registro.data_movimentacao.replace(tzinfo=timezone.utc),
+                    "local_destino": registro.local_destino,
+                    "item": registro[-1],
+                }
+                for registro in pagina
+            ],
+            "proximo_antes_id": pagina[-1].id if len(registros) > limite else None,
+        }
+    except SQLAlchemyError:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="Não foi possível consultar as movimentações.")
 
 
 @estoque_route.get("/lotes/{lote_id}/movimentacoes")

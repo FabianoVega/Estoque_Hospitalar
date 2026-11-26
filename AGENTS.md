@@ -24,5 +24,6 @@
 - Preservar consistência de tipografia, altura, alinhamento e hierarquia dos botões. Diferenciar ação principal, secundária e destrutiva sem depender somente da cor, mantendo contraste e estados de foco, carregamento e desabilitado acessíveis.
 - Adaptar a composição para celular, tablet e desktop; a referência orienta a identidade visual, não obriga a copiar as dimensões do desktop em telas pequenas.
 - Conferir a harmonia com a imagem ao final de cada bloco visual e distinguir a leitura do código de uma verificação efetivamente executada no navegador.
+- A validação no navegador fica com o usuário. Não abrir nem controlar navegador para conferir o frontend, salvo pedido explícito. Priorizar build, testes automatizados e leitura do código; entregar um roteiro curto de conferência em tela.
 
 Estas orientações registram as preferências do usuário para este projeto; não representam memória global da conta.

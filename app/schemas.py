@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, Field, field_validator, ConfigDict, EmailStr
 from uuid import UUID
@@ -143,6 +143,47 @@ class LoteSchema(BaseModel):
     numero_lote: Rotulo
     data_validade: date | None = None
 
+
+class ReferenciaItemEstoqueSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nome: str
+    grupo: GrupoItem
+    dosagem: float | None
+    unidade_dosagem: str | None
+    unidade_controle: str | None
+    especificacao: str | None
+
+
+class LoteListagemSchema(BaseModel):
+    id: int
+    numero_lote: str
+    data_validade: date | None
+    quantidade: int
+    item: ReferenciaItemEstoqueSchema
+
+
+class MovimentacaoListagemSchema(BaseModel):
+    id: int
+    tipo_movimentacao: Literal["entrada", "saida"]
+    numero_lote: str
+    quantidade: int
+    data_movimentacao: datetime
+    local_destino: str | None
+    item: ReferenciaItemEstoqueSchema
+
+
+class PaginaLotesSchema(BaseModel):
+    itens: list[LoteListagemSchema]
+    proximo_antes_id: int | None
+
+
+class PaginaMovimentacoesSchema(BaseModel):
+    itens: list[MovimentacaoListagemSchema]
+    proximo_antes_id: int | None
+
+
 class MovimentacaoSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -167,6 +208,7 @@ class UsuarioRespostaSchema(BaseModel):
     id: int
     nome: str
     funcao: str
+    admin: bool
 
 
 class UsuarioAdministracaoSchema(BaseModel):
