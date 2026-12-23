@@ -87,6 +87,36 @@ test('credenciais corretas de conta pendente são distinguidas de senha incorret
   responder({}, 401)
   await assert.rejects(auth.fazerLogin('teste@example.com', 'ficticia'), e => e instanceof auth.ErroLogin && !(e instanceof auth.AvisoAcesso))
 })
+
+test('cadastro consulta o modo do backend e confirma o código com os zeros iniciais', async () => {
+  const auth = carregar('services/auth.ts')
+  responder({ confirmacao_email: true })
+  assert.equal(await auth.obterConfiguracaoCadastro(new AbortController().signal), true)
+  const desafio = 'd'.repeat(32)
+  responder({ desafio, reenviar_em_segundos: 60 }, 202)
+  assert.deepEqual(await auth.solicitarCodigoCadastro(' teste@example.com ', desafio), { desafio, reenviarEm: 60 })
+  const comprovante = 'c'.repeat(43)
+  responder({ comprovante_email: comprovante })
+  assert.equal(await auth.confirmarEmailCadastro('teste@example.com', desafio, '012345'), comprovante)
+  assert.deepEqual(JSON.parse(chamadas[2].opcoes.body), { email: 'teste@example.com', desafio, codigo: '012345' })
+  assert.equal(chamadas[2].opcoes.cache, 'no-store')
+  responder({ message: 'Cadastro recebido.' }, 201)
+  await auth.criarConta({ nome: ' Exemplo ', email: 'teste@example.com', senha: 'Ficticia!123', comprovante_email: comprovante })
+  assert.deepEqual(JSON.parse(chamadas[3].opcoes.body), {
+    nome: 'Exemplo', email: 'teste@example.com', senha: 'Ficticia!123', comprovante_email: comprovante,
+  })
+  assert.equal(armazenados.size, 0)
+})
+
+test('cadastro solicita novo código quando a confirmação já venceu', async () => {
+  const auth = carregar('services/auth.ts')
+  responder({ detail: { codigo: 'CONFIRMACAO_EMAIL_NECESSARIA' } }, 422)
+  await assert.rejects(auth.criarConta({ nome: 'Exemplo', email: 'teste@example.com', senha: 'Ficticia!123' }), {
+    codigo: 'CONFIRMACAO_EMAIL_NECESSARIA',
+  })
+  responder({ confirmacao_email: 'indefinido' })
+  await assert.rejects(auth.obterConfiguracaoCadastro(new AbortController().signal), auth.ErroCadastro)
+})
 test('validação diferencia medicamentos e materiais', () => {
   const { ehItem } = carregar('services/itens.ts')
   assert.ok(ehItem(med)); assert.ok(ehItem(material))
@@ -186,4 +216,30 @@ test('atualização de acesso envia somente perfil e estado', async () => {
   responder({})
   await carregar('services/usuarios.ts').atualizarAcesso('x', 2, 'enfermagem', true)
   assert.deepEqual(JSON.parse(chamadas[0].opcoes.body), { funcao: 'enfermagem', ativo: true })
+})
+
+test('demonstração habilitada usa somente as credenciais públicas anunciadas', async () => {
+  responder({ demonstracao: true, email: 'visitante@portfolio.example.com', senha: 'publica', segredo: 'descartar' })
+  const sinal = new AbortController().signal
+  const dados = await carregar('services/apresentacao.ts').obterDemonstracao(sinal)
+  assert.deepEqual(dados, { email: 'visitante@portfolio.example.com', senha: 'publica' })
+  assert.equal(chamadas[0].url, '/api/apresentacao')
+  assert.equal(chamadas[0].opcoes.cache, 'no-store')
+  assert.equal(chamadas[0].opcoes.credentials, 'omit')
+  assert.equal(chamadas[0].opcoes.signal, sinal)
+})
+
+test('ambiente comum não apresenta acesso de demonstração', async () => {
+  responder({ demonstracao: false })
+  assert.equal(await carregar('services/apresentacao.ts').obterDemonstracao(new AbortController().signal), null)
+})
+
+test('configuração de demonstração incompleta ou indisponível é rejeitada', async () => {
+  const { obterDemonstracao } = carregar('services/apresentacao.ts')
+  for (const dados of [{}, { demonstracao: 'true' }, { demonstracao: true, email: 'x' }, { demonstracao: true, email: '', senha: 'x' }]) {
+    responder(dados)
+    await assert.rejects(obterDemonstracao(new AbortController().signal))
+  }
+  responder({ detail: 'Indisponível' }, 503)
+  await assert.rejects(obterDemonstracao(new AbortController().signal))
 })

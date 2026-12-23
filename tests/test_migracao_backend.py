@@ -17,8 +17,9 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app import security
+from app import auth_routes, security
 from app.dependences import pegar_sessao
+from app.limites_auth import LimiteRequisicoes, limitar_cadastro
 from app.main import app
 from database import configuracao
 
@@ -220,3 +221,49 @@ class TestMigracaoBackend(unittest.TestCase):
         with patch.object(configuracao, "DATABASE_URL", motor.url):
             with self.assertRaisesRegex(RuntimeError, "reversão descartaria dados"):
                 command.downgrade(Config(str(PROJETO / "alembic.ini")), REVISAO_DEMO)
+
+        self._conferir_confirmacao_concorrente(cliente, app_motor, cabecalho("admin"))
+
+    def _conferir_confirmacao_concorrente(self, cliente, app_motor, admin):
+        def concorrentes(rota, dados, operacao):
+            barreira = Barrier(2, timeout=5)
+
+            def sincronizar(conexao, cursor, instrucao, *args):
+                if instrucao.startswith(operacao + " confirmacoes_cadastro") and "RETURNING" in instrucao:
+                    barreira.wait()
+
+            def enviar(_):
+                return cliente.post(rota, json=dados)
+
+            event.listen(app_motor, "before_cursor_execute", sincronizar)
+            try:
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    return list(executor.map(enviar, range(2), timeout=20))
+            finally:
+                event.remove(app_motor, "before_cursor_execute", sincronizar)
+
+        email = "confirmacao-concorrente@example.com"
+        with (
+            patch.object(auth_routes, "confirmacao_email_habilitada", return_value=True),
+            patch.object(auth_routes, "carregar_configuracao_smtp"),
+            patch.object(auth_routes, "enviar_codigo_cadastro") as enviar_email,
+            patch.dict(app.dependency_overrides, {limitar_cadastro: LimiteRequisicoes(60, 10, 10)}),
+        ):
+            pedido = cliente.post("/auth/cadastro/enviar_codigo", json={"email": email})
+            self.assertEqual(pedido.status_code, 202)
+            enviar_email.assert_called_once()
+            respostas = concorrentes("/auth/cadastro/confirmar_email", {
+                "email": email, "desafio": pedido.json()["desafio"], "codigo": enviar_email.call_args.args[2],
+            }, "UPDATE")
+            self.assertEqual(sorted(item.status_code for item in respostas), [200, 422])
+            comprovante = next(item.json()["comprovante_email"] for item in respostas if item.status_code == 200)
+            respostas = concorrentes("/auth/criar_conta", {
+                "email": email, "nome": "Conta concorrente de ensaio", "senha": "Ficticia!123", "comprovante_email": comprovante,
+            }, "DELETE FROM")
+            self.assertEqual(sorted(item.status_code for item in respostas), [201, 422])
+            usuarios = cliente.get("/usuarios/", headers=admin)
+            self.assertEqual(usuarios.status_code, 200)
+            conta = [u for u in usuarios.json() if u["email"] == email]
+            self.assertEqual(len(conta), 1)
+            self.assertIsNotNone(conta[0]["email_confirmado_em"])
+            self.assertFalse(conta[0]["ativo"])

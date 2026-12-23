@@ -24,4 +24,3 @@ export function TituloPagina({ titulo, descricao, acao }: { titulo: string; desc
   </Box>
 }
 export type Aviso = { tipo: 'success' | 'warning'; texto: string }
-export const dataBR = (data: string | null) => data ? data.split('-').reverse().join('/') : 'Sem validade'

@@ -39,3 +39,5 @@ class LimiteRequisicoes:
 
 limitar_login = LimiteRequisicoes(periodo=60, por_origem=20, total=120)
 limitar_cadastro = LimiteRequisicoes(periodo=300, por_origem=5, total=30)
+limitar_envio_codigo = LimiteRequisicoes(periodo=300, por_origem=12, total=60)
+limitar_confirmacao_codigo = LimiteRequisicoes(periodo=60, por_origem=40, total=200)

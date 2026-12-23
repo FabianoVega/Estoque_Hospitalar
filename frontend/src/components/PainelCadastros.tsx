@@ -2,9 +2,7 @@ import type { ReactNode } from 'react'
 import { Box, Button, Paper, Table, TableContainer } from '@mui/material'
 import AddOutlined from '@mui/icons-material/AddOutlined'
 
-export const focoBotao = {
-  '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
-}
+import { focoBotao } from '../styles/acessibilidade'
 
 export function BotaoNovoCadastro({ children, onClick, disabled }: {
   children: ReactNode

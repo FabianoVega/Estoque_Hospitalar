@@ -4,13 +4,14 @@ import Cadastro from './pages/Cadastro'
 import AguardandoLiberacao from './pages/AguardandoLiberacao'
 import { obterUsuarioAtual, SessaoRecusada } from './services/auth'
 import type { UsuarioAtual } from './services/auth'
+import { obterDemonstracao } from './services/apresentacao'
 import { nomesPerfis } from './services/usuarios'
 import {
   Alert, Box, Button, Chip, Collapse, CssBaseline, Drawer, IconButton,
   LinearProgress, ThemeProvider, Typography, createTheme,
 } from '@mui/material'
 import {
-  ArrowDownwardOutlined, ArrowUpwardOutlined, AssessmentOutlined, DashboardOutlined,
+  ArrowDownwardOutlined, ArrowUpwardOutlined, DashboardOutlined,
   ExpandLessOutlined, ExpandMoreOutlined, FolderOutlined, HistoryOutlined, Inventory2Outlined,
   LocalHospitalOutlined, MedicalServicesOutlined, MedicationOutlined, MenuOutlined,
   PeopleOutlined, CategoryOutlined, PlaceOutlined,
@@ -52,9 +53,8 @@ const paginas = [
   { caminho: '/entradas', titulo: 'Entradas', Icone: ArrowDownwardOutlined },
   { caminho: '/saidas', titulo: 'Saídas', Icone: ArrowUpwardOutlined },
   { caminho: '/historico', titulo: 'Histórico', Icone: HistoryOutlined },
-  { caminho: '/relatorios', titulo: 'Relatórios', Icone: AssessmentOutlined },
 ]
-function Layout({ tokenAcesso, onSair }: { tokenAcesso: string; onSair: () => void }) {
+function Layout({ tokenAcesso, onSair, demonstracao }: { tokenAcesso: string; onSair: () => void; demonstracao: boolean }) {
   const local = useLocation()
   const [menuAberto, setMenuAberto] = useState(false)
   const [cadastrosAbertos, setCadastrosAbertos] = useState(() => local.pathname.startsWith('/cadastros/'))
@@ -114,6 +114,10 @@ function Layout({ tokenAcesso, onSair }: { tokenAcesso: string; onSair: () => vo
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }}><Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{usuarioAtual.nome}</Typography>{usuarioAtual.admin && <Chip label="Administrador" size="small" variant="outlined" />}<Chip label={nomesPerfis[usuarioAtual.funcao] ?? usuarioAtual.funcao} size="small" sx={{ bgcolor: '#eee7ff' }} /><Button variant="outlined" onClick={onSair}>Sair</Button></Box>
       </Box>
       {erroPerfil && <Alert severity="warning" sx={{ mb: 2 }} action={<Button onClick={() => setTentativa(v => v + 1)}>Atualizar</Button>}>Não foi possível atualizar o perfil. As permissões continuam sendo verificadas pelo servidor.</Alert>}
+      {demonstracao && <Alert severity="info" sx={{ mb: 3 }}>
+        Demonstração de portfólio · dados fictícios. Comece pela Visão geral,
+        consulte os Lotes e acompanhe a rastreabilidade no Histórico.
+      </Alert>}
       <Suspense fallback={<LinearProgress aria-label="Carregando seção" />}>
         <Routes>
           <Route path="/" element={<VisaoGeral {...props} />} />
@@ -126,21 +130,32 @@ function Layout({ tokenAcesso, onSair }: { tokenAcesso: string; onSair: () => vo
           <Route path="/cadastros/categorias" element={podeGerenciarCadastros ? <Cadastros key="categorias" {...props} tipo="categorias" /> : negado} />
           <Route path="/cadastros/locais-destino" element={podeGerenciarCadastros ? <Cadastros key="locais" {...props} tipo="locais-destino" /> : negado} />
           <Route path="/usuarios" element={usuarioAtual.admin ? <Usuarios {...props} usuarioId={usuarioAtual.id} /> : negado} />
-          <Route path="/relatorios" element={<><Typography component="h1" variant="h4" sx={{ fontWeight: 750, mb: 3 }}>Relatórios</Typography><Alert severity="info">Os relatórios ainda não estão disponíveis. Consulte os saldos na Visão geral e as movimentações no Histórico.</Alert></>} />
           <Route path="*" element={<Alert severity="info">Página não encontrada. Use o menu para continuar.</Alert>} />
         </Routes>
       </Suspense>
-      <Typography component="footer" color="text.secondary" sx={{ mt: 4, fontSize: '0.875rem' }}>Ambiente de desenvolvimento.</Typography>
+      <Typography component="footer" color="text.secondary" sx={{ mt: 4, fontSize: '0.875rem' }}>
+        Estoque hospitalar{demonstracao ? ' · Demonstração com dados fictícios' : ''}
+      </Typography>
     </Box>
   </Box>
 }
 export default function App() {
   const [tokenAcesso, setTokenAcesso] = useState<string | null>(null)
+  const [demonstracao, setDemonstracao] = useState<Awaited<ReturnType<typeof obterDemonstracao>>>(null)
+  useEffect(() => {
+    const controlador = new AbortController()
+    const prazo = window.setTimeout(() => controlador.abort(), 15000)
+    obterDemonstracao(controlador.signal).then(configuracao => {
+      if (!controlador.signal.aborted) setDemonstracao(configuracao)
+    }).catch(() => { /* O login convencional continua disponível. */ })
+      .finally(() => window.clearTimeout(prazo))
+    return () => { controlador.abort(); window.clearTimeout(prazo) }
+  }, [])
   const encerrarSessao = useCallback(() => setTokenAcesso(null), [])
   return <ThemeProvider theme={tema}><CssBaseline /><BrowserRouter><Routes>
-    <Route path="/login" element={tokenAcesso ? <Navigate to="/" replace /> : <Login onEntrar={setTokenAcesso} />} />
+    <Route path="/login" element={tokenAcesso ? <Navigate to="/" replace /> : <Login onEntrar={setTokenAcesso} demonstracao={demonstracao} />} />
     <Route path="/criar-conta" element={tokenAcesso ? <Navigate to="/" replace /> : <Cadastro />} />
     <Route path="/aguardando-liberacao" element={tokenAcesso ? <Navigate to="/" replace /> : <AguardandoLiberacao />} />
-    <Route path="/*" element={tokenAcesso ? <Layout key={tokenAcesso} tokenAcesso={tokenAcesso} onSair={encerrarSessao} /> : <Navigate to="/login" replace />} />
+    <Route path="/*" element={tokenAcesso ? <Layout key={tokenAcesso} tokenAcesso={tokenAcesso} onSair={encerrarSessao} demonstracao={demonstracao !== null} /> : <Navigate to="/login" replace />} />
   </Routes></BrowserRouter></ThemeProvider>
 }

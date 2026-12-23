@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   Alert,
@@ -10,7 +10,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { SessaoRecusada } from '../services/auth'
+import { useConsulta } from '../hooks/useConsulta'
 import { listarMedicamentos } from '../services/medicamentos'
 import type { PaginaMedicamentos } from '../services/medicamentos'
 import AcoesMedicamento from '../components/AcoesMedicamento'
@@ -29,58 +29,17 @@ type EstadoLista =
 export default function Medicamentos({ tokenAcesso, onSair, podeGerenciar }: Props) {
   const [busca, setBusca] = useState('')
   const [consulta, setConsulta] = useState({ nome: '', pagina: 0 })
-  const [tentativa, setTentativa] = useState(0)
   const [aviso, setAviso] = useState<AvisoMedicamento | null>(null)
-  const [estado, setEstado] = useState<EstadoLista>({
-    status: 'carregando',
-  })
-
+  const carregar = useCallback(
+    (sinal: AbortSignal) => listarMedicamentos(tokenAcesso, consulta.nome, consulta.pagina, sinal),
+    [tokenAcesso, consulta.nome, consulta.pagina],
+  )
+  const listagem = useConsulta(carregar, onSair)
+  const estado: EstadoLista = listagem.estado.tipo === 'pronto'
+    ? { status: 'pronto', dados: listagem.estado.dados }
+    : { status: listagem.estado.tipo }
   const carregando = estado.status === 'carregando'
   const buscaLonga = Array.from(busca.trim()).length > 100
-
-  useEffect(() => {
-    let ignorarResposta = false
-    const controlador = new AbortController()
-    const temporizador = window.setTimeout(() => controlador.abort(), 15000)
-
-    setEstado({ status: 'carregando' })
-
-    listarMedicamentos(
-      tokenAcesso,
-      consulta.nome,
-      consulta.pagina,
-      controlador.signal,
-    )
-      .then((dados) => {
-        if (!ignorarResposta) {
-          setEstado({ status: 'pronto', dados })
-        }
-      })
-      .catch((erro: unknown) => {
-        if (ignorarResposta) {
-          return
-        }
-
-        if (erro instanceof SessaoRecusada) {
-          onSair()
-          return
-        }
-
-        setEstado({ status: 'erro' })
-      })
-      .finally(() => window.clearTimeout(temporizador))
-
-    return () => {
-      ignorarResposta = true
-      window.clearTimeout(temporizador)
-      controlador.abort()
-    }
-    
-  }
-    
-
-
-  , [tokenAcesso, onSair, consulta.nome, consulta.pagina, tentativa])
 
   function buscar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault()
@@ -90,13 +49,13 @@ export default function Medicamentos({ tokenAcesso, onSair, podeGerenciar }: Pro
     }
 
     setConsulta({ nome: busca.trim(), pagina: 0 })
-    setTentativa((anterior) => anterior + 1)
+    listagem.repetir()
   }
   function concluirAlteracao(novoAviso: AvisoMedicamento) {
   setAviso(novoAviso)
   setBusca('')
   setConsulta({ nome: '', pagina: 0 })
-  setTentativa((anterior) => anterior + 1)
+  listagem.repetir()
 }
 
   return (
@@ -183,7 +142,7 @@ export default function Medicamentos({ tokenAcesso, onSair, podeGerenciar }: Pro
               </Alert>
 
               <Button
-                onClick={() => setTentativa((anterior) => anterior + 1)}
+                onClick={() => listagem.repetir()}
                 sx={{ mt: 2 }}
               >
                 Tentar novamente

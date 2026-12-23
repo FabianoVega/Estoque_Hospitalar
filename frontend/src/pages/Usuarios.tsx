@@ -18,7 +18,15 @@ export default function Usuarios({ tokenAcesso, onSair, usuarioId }: Props) {
     {aviso && <Alert severity={aviso.tipo} onClose={() => setAviso(null)} sx={{ mb: 2 }}>{aviso.texto}</Alert>}
     <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><Consulta estado={consulta.estado} repetir={consulta.repetir}>{dados => <>
       <Box sx={{ display: 'grid', gap: 2 }}>{dados.itens.map(u => <Paper variant="outlined" component="article" key={u.id} sx={{ p: 2, display: 'flex', gap: 2, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}><Typography component="h2" variant="h6">{u.nome}</Typography><Typography color="text.secondary">{u.email}</Typography><Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}><Chip size="small" variant="outlined" label={u.admin ? 'Administrador' : nomesPerfis[u.funcao] ?? 'Perfil desconhecido'} /><Chip size="small" label={u.ativo ? 'Ativo' : u.funcao ? 'Desativado' : 'Aguardando liberação'} sx={{ bgcolor: u.ativo ? '#def5e9' : '#fff3d5' }} /></Box></Box>
+        <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          <Typography component="h2" variant="h6">{u.nome}</Typography>
+          <Typography color="text.secondary">{u.email}</Typography>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+            <Chip size="small" variant="outlined" label={u.admin ? 'Administrador' : nomesPerfis[u.funcao] ?? 'Perfil desconhecido'} />
+            <Chip size="small" label={u.ativo ? 'Ativo' : u.funcao ? 'Desativado' : 'Aguardando liberação'} sx={{ bgcolor: u.ativo ? '#def5e9' : '#fff3d5' }} />
+            {u.email_confirmado_em && <Chip size="small" variant="outlined" color="success" label="E-mail confirmado" />}
+          </Box>
+        </Box>
         <Button variant="outlined" disabled={u.admin || u.id === usuarioId} onClick={() => setSelecionado(u)}>Gerenciar acesso</Button>
       </Paper>)}</Box>
       {!dados.itens.length && <Alert severity="info">Nenhum usuário nesta página.</Alert>}<Paginacao {...{ pagina }} temProxima={dados.temProxima} onMudar={setPagina} />

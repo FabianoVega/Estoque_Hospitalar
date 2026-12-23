@@ -1,10 +1,14 @@
 # Meu plano de estoque hospitalar
 
+## Preparação para portfólio
+
+A demonstração usa um ambiente exclusivo, iniciado por `iniciar-portfolio.ps1`, com dados fictícios e visitante somente para consulta. Veja a [apresentação para recrutadores](docs/APRESENTACAO_PUBLICA.md) e o [guia de execução e conferência](docs/DEMONSTRACAO.md). Endereço externo e validação visual continuam pendentes. A CI está preparada em arquivo e só executará no GitHub após o envio.
+
 ## O que já funciona na API
 
 | Área | Resultado |
 | --- | --- |
-| Acesso | A conta nasce pendente. O administrador atribui o perfil. Cada alteração fica registrada com autor, conta, estado anterior e novo estado. |
+| Acesso | Na homologação, o cadastro começa pela confirmação do e-mail por código. A conta nasce pendente após definir nome e senha. O administrador atribui o perfil e libera o acesso com registro em auditoria. |
 | Estoque | Medicamentos e materiais têm lotes e saldo. Por exemplo, um material pode ser uma luva tamanho M em pares, com categoria Luvas. |
 | Saídas | Farmacêutico e enfermagem escolhem um local ativo. O histórico mostra quem movimentou, quanto saiu e para onde foi. |
 | Segurança do saldo | Se duas pessoas disputam as últimas unidades, o PostgreSQL confirma somente o que cabe no estoque. Repetir uma operação com a mesma chave reapresenta o registro. |
@@ -13,6 +17,7 @@
 ## O próximo bloco em tela
 
 - [x] Mostrar que a conta está aguardando liberação e integrar a tela administrativa de permissões.
+- [x] Integrar o código por e-mail ao cadastro de homologação. A tela administrativa mostra quais e-mails foram confirmados.
 - [x] Integrar o menu **Cadastros** e as telas **Categorias de itens** e **Locais de destino**.
 - [x] Mostrar medicamentos e materiais com filtros de grupo e categoria.
 - [x] Registrar entradas e saídas com destino, preservar a chave em reenvios, mostrar o aviso de validade e consultar o histórico.
