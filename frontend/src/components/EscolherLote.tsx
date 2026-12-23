@@ -3,7 +3,8 @@ import { Alert, MenuItem, Paper, TextField } from '@mui/material'
 import { useConsulta } from '../hooks/useConsulta'
 import { listarLotesItem } from '../services/estoque'
 import type { Lote } from '../services/estoque'
-import { Consulta, dataBR, Paginacao } from './Consulta'
+import { dataBR } from '../utils/formatacao'
+import { Consulta, Paginacao } from './Consulta'
 
 export default function EscolherLote({ tokenAcesso, onSair, itemId, lote, onSelecionar, noFormulario = false }: {
   tokenAcesso: string

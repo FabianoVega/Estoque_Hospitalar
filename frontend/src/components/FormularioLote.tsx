@@ -6,7 +6,8 @@ import { criarLote } from '../services/estoque'
 import { rotuloItem } from '../services/itens'
 import type { Item } from '../services/itens'
 import type { Aviso } from './Consulta'
-import { BotaoNovoCadastro, focoBotao } from './PainelCadastros'
+import { focoBotao } from '../styles/acessibilidade'
+import { BotaoNovoCadastro } from './PainelCadastros'
 import SelecaoItem from './SelecaoItem'
 
 type Props = { tokenAcesso: string; onSair: () => void; onConcluido: (aviso: Aviso) => void }

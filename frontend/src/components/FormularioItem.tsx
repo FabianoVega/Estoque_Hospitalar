@@ -8,7 +8,8 @@ import type { Grupo } from '../services/cadastros'
 import { excluirItem, rotuloItem, salvarItem } from '../services/itens'
 import type { Item } from '../services/itens'
 import type { Aviso } from './Consulta'
-import { BotaoNovoCadastro, focoBotao } from './PainelCadastros'
+import { focoBotao } from '../styles/acessibilidade'
+import { BotaoNovoCadastro } from './PainelCadastros'
 
 type Props = { tokenAcesso: string; onSair: () => void; grupo: Grupo; item?: Item; onConcluido: (v: Aviso) => void }
 export default function FormularioItem(props: Props) {

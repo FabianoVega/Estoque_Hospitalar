@@ -1,11 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.confirmacao_cadastro import (
+    SEGUNDOS_REENVIO, VALIDADE_MINUTOS, confirmar_codigo, consumir_comprovante, solicitar_codigo,
+)
 from app.dependences import pegar_sessao, pegar_usuario_atual, conta_liberada
-from app.limites_auth import limitar_cadastro, limitar_login
-from app.schemas import UsuarioSchema, LoginSchema, UsuarioRespostaSchema
+from app.email_cadastro import carregar_configuracao_smtp, confirmacao_email_habilitada, enviar_codigo_cadastro
+from app.limites_auth import limitar_cadastro, limitar_confirmacao_codigo, limitar_envio_codigo, limitar_login
+from app.schemas import (
+    ConfirmarEmailCadastroSchema, LoginSchema, SolicitarCodigoCadastroSchema, UsuarioRespostaSchema, UsuarioSchema,
+)
 from app.security import HASH_FICTICIO, gerar_hash, verificar_senha, criar_token
 from database.model import Usuario
 
@@ -25,6 +31,42 @@ def home():
     return {"message": "Serviço de autenticação disponível."}
 
 
+@auth_router.get("/cadastro/configuracao")
+def configuracao_cadastro():
+    return {"confirmacao_email": confirmacao_email_habilitada()}
+
+
+def exigir_confirmacao_email_habilitada():
+    if not confirmacao_email_habilitada():
+        raise HTTPException(status_code=404, detail="Confirmação de e-mail indisponível.")
+
+
+@auth_router.post(
+    "/cadastro/enviar_codigo", status_code=202,
+    dependencies=[Depends(exigir_confirmacao_email_habilitada), Depends(limitar_envio_codigo)],
+)
+def enviar_codigo(
+    dados: SolicitarCodigoCadastroSchema, tarefas: BackgroundTasks, session: Session = Depends(pegar_sessao),
+):
+    config = carregar_configuracao_smtp()
+    email = str(dados.email).casefold()
+    desafio, codigo = solicitar_codigo(session, email, dados.desafio)
+    if codigo is not None:
+        tarefas.add_task(enviar_codigo_cadastro, config, email, codigo, VALIDADE_MINUTOS)
+    return {"desafio": desafio, "reenviar_em_segundos": SEGUNDOS_REENVIO}
+
+
+@auth_router.post(
+    "/cadastro/confirmar_email",
+    dependencies=[Depends(exigir_confirmacao_email_habilitada), Depends(limitar_confirmacao_codigo)],
+)
+def confirmar_email(dados: ConfirmarEmailCadastroSchema, session: Session = Depends(pegar_sessao)):
+    comprovante = confirmar_codigo(session, str(dados.email).casefold(), dados.desafio, dados.codigo)
+    if comprovante is None:
+        raise HTTPException(status_code=422, detail={"codigo": "CODIGO_EMAIL_INVALIDO"})
+    return {"comprovante_email": comprovante}
+
+
 @auth_router.post("/criar_conta", status_code=201, dependencies=[Depends(limitar_cadastro)])
 def criar_conta(
     usuario: UsuarioSchema,
@@ -33,6 +75,13 @@ def criar_conta(
     email = str(usuario.email).casefold()
 
     try:
+        confirmado_em = None
+        if confirmacao_email_habilitada():
+            if usuario.comprovante_email:
+                confirmado_em = consumir_comprovante(session, email, usuario.comprovante_email)
+            if confirmado_em is None:
+                raise HTTPException(status_code=422, detail={"codigo": "CONFIRMACAO_EMAIL_NECESSARIA"})
+
         existente = session.query(Usuario).filter(
             func.lower(Usuario.email) == email
         ).first()
@@ -51,6 +100,7 @@ def criar_conta(
             funcao="",
             ativo=False
         )
+        novo_usuario.email_confirmado_em = confirmado_em
         session.add(novo_usuario)
         session.commit()
 

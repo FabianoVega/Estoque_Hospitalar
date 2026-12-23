@@ -13,7 +13,7 @@ import { guardarPendente, removerPendente } from '../services/operacaoPendente'
 import type { Pendente } from '../services/operacaoPendente'
 import { Consulta } from './Consulta'
 import EscolherLote from './EscolherLote'
-import { focoBotao } from './PainelCadastros'
+import { focoBotao } from '../styles/acessibilidade'
 import SelecaoItem from './SelecaoItem'
 
 type Props = {

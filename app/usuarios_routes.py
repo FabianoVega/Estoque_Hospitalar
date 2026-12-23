@@ -33,7 +33,8 @@ def listar_usuarios(
                 Usuario.email,
                 Usuario.funcao,
                 Usuario.ativo,
-                Usuario.admin
+                Usuario.admin,
+                Usuario.email_confirmado_em,
             )
             .order_by(Usuario.id)
             .offset(inicio)

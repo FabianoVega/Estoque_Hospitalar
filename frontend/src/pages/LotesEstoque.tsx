@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { Alert, Box, Chip, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
-import { Consulta, dataBR, Paginacao, TituloPagina } from '../components/Consulta'
+import { dataBR } from '../utils/formatacao'
+import { Consulta, Paginacao, TituloPagina } from '../components/Consulta'
 import type { Aviso } from '../components/Consulta'
 import FiltrosEstoque from '../components/FiltrosEstoque'
 import FormularioLote from '../components/FormularioLote'

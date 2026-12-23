@@ -1,0 +1,55 @@
+# Banco, credenciais e volume exclusivos. Não utiliza .env nem o banco de homologação.
+name: estoque-portfolio
+
+x-imagem: &imagem
+  image: estoque-portfolio:local
+  build: .
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: estoque_portfolio
+      POSTGRES_PASSWORD: ${PORTFOLIO_SENHA_BANCO:?Execute iniciar-portfolio.ps1}
+    volumes:
+      - portfolio_dados:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d estoque_portfolio"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  inicializar:
+    <<: *imagem
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ESTOQUE_PORTFOLIO: "1"
+      DATABASE_URL: postgresql+psycopg://postgres:${PORTFOLIO_SENHA_BANCO}@postgres:5432/estoque_portfolio
+      PORTFOLIO_SENHA_APP: ${PORTFOLIO_SENHA_APP:?Execute iniciar-portfolio.ps1}
+      PORTFOLIO_SENHA_EQUIPE: ${PORTFOLIO_SENHA_EQUIPE:?Execute iniciar-portfolio.ps1}
+    command: [python, -m, app.preparar_portfolio]
+    restart: "no"
+
+  sistema:
+    <<: *imagem
+    depends_on:
+      inicializar:
+        condition: service_completed_successfully
+    environment:
+      ESTOQUE_PORTFOLIO: "1"
+      DATABASE_URL: postgresql+psycopg://estoque_portfolio_app:${PORTFOLIO_SENHA_APP}@postgres:5432/estoque_portfolio
+      SECRET_KEY: ${PORTFOLIO_CHAVE_JWT:?Execute iniciar-portfolio.ps1}
+      CADASTRO_CONFIRMAR_EMAIL: "0"
+    ports:
+      - "127.0.0.1:8088:10000"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:10000/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  portfolio_dados:

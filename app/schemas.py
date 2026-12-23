@@ -6,11 +6,10 @@ from unicodedata import category, normalize
 
 
 
-class CredenciaisSchema(BaseModel):
+class EmailCadastroSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr = Field(max_length=100)
-    senha: str = Field(min_length=1, max_length=72, repr=False)
 
     @field_validator("email", mode="before")
     @classmethod
@@ -18,6 +17,23 @@ class CredenciaisSchema(BaseModel):
         if isinstance(valor, str):
             return valor.strip().casefold()
         return valor
+
+
+DesafioCadastro = Annotated[str, Field(min_length=32, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")]
+ComprovanteEmail = Annotated[str, Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")]
+
+
+class SolicitarCodigoCadastroSchema(EmailCadastroSchema):
+    desafio: DesafioCadastro | None = Field(default=None, repr=False)
+
+
+class ConfirmarEmailCadastroSchema(EmailCadastroSchema):
+    desafio: DesafioCadastro = Field(repr=False)
+    codigo: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]+$", repr=False)
+
+
+class CredenciaisSchema(EmailCadastroSchema):
+    senha: str = Field(min_length=1, max_length=72, repr=False)
 
     @field_validator("senha")
     @classmethod
@@ -32,6 +48,7 @@ class CredenciaisSchema(BaseModel):
 class UsuarioSchema(CredenciaisSchema):
     nome: str = Field(min_length=2, max_length=100)
     senha: str = Field(min_length=8, max_length=72, repr=False)
+    comprovante_email: ComprovanteEmail | None = Field(default=None, repr=False)
 
     @field_validator("nome", mode="before")
     @classmethod
@@ -220,6 +237,7 @@ class UsuarioAdministracaoSchema(BaseModel):
     funcao: str
     ativo: bool
     admin: bool
+    email_confirmado_em: datetime | None = None
 
 
 class UsuarioAcessoSchema(BaseModel):

@@ -3,6 +3,7 @@ from sqlalchemy.orm import sessionmaker, Session
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.security import decodificar_token
 from fastapi import Depends, HTTPException
+from app.configuracao_portfolio import visitante_restrito
 
 esquema_seguranca = HTTPBearer()
 FabricaSessao = sessionmaker(bind=db)
@@ -30,7 +31,7 @@ def pegar_sessao():
         yield session
 
 def conta_liberada(usuario: Usuario) -> bool:
-    return usuario.ativo is True and (
+    return visitante_restrito(usuario) and usuario.ativo is True and (
         usuario.admin is True
         or usuario.funcao in (
             "farmaceutico",

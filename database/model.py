@@ -41,6 +41,7 @@ class Usuario(Base):
     admin = Column(Boolean, default=False)
     funcao = Column(String(100), nullable=False)
     ativo = Column(Boolean, default=True)
+    email_confirmado_em = Column(DateTime, nullable=True)
 
     def __init__(self, nome, email, senha, admin=False, funcao="", ativo=True):
         self.nome = nome
@@ -49,6 +50,25 @@ class Usuario(Base):
         self.admin = admin
         self.funcao = funcao
         self.ativo = ativo 
+
+
+class ConfirmacaoCadastro(Base):
+    __tablename__ = "confirmacoes_cadastro"
+    __table_args__ = (
+        CheckConstraint("tentativas BETWEEN 0 AND 5", name="ck_cadastro_tentativas"),
+        CheckConstraint("envios BETWEEN 1 AND 3", name="ck_cadastro_envios"),
+    )
+
+    email = Column(String(100), primary_key=True)
+    desafio = Column(String(32), nullable=False)
+    codigo_mac = Column(String(64), nullable=True)
+    comprovante_mac = Column(String(64), nullable=True)
+    criado_na_janela_em = Column(DateTime, nullable=False)
+    reenviar_apos = Column(DateTime, nullable=False)
+    expira_em = Column(DateTime, nullable=False, index=True)
+    confirmado_em = Column(DateTime, nullable=True)
+    tentativas = Column(Integer, nullable=False)
+    envios = Column(Integer, nullable=False)
 
 SALDO_MAXIMO = 2_147_483_647
 
