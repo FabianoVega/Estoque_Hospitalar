@@ -83,6 +83,19 @@ class TestPortfolio(unittest.TestCase):
             self.assertEqual(sessao.scalar(select(func.count()).select_from(Movimentacao)), 53)
             self.assertEqual(sessao.scalar(select(Medicamento.descricao).order_by(Medicamento.id).limit(1)), "Observação da apresentação")
 
+    def test_renovacao_da_senha_da_equipe_preserva_carga_e_visitante(self):
+        self.assertTrue(self.semear())
+        senha_nova = secrets.token_urlsafe(30)
+        with Session(self.motor) as sessao, sessao.begin():
+            self.assertFalse(semear_portfolio(sessao, senha_nova, AGORA))
+        with Session(self.motor) as sessao:
+            farmacia = sessao.scalar(select(Usuario).where(Usuario.email == "farmacia@portfolio.example.com"))
+            self.assertTrue(security.verificar_senha(senha_nova, farmacia.senha))
+            self.assertFalse(security.verificar_senha(SENHA_EQUIPE, farmacia.senha))
+            visitante = sessao.scalar(select(Usuario).where(Usuario.email == EMAIL_VISITANTE))
+            self.assertTrue(security.verificar_senha(SENHA_VISITANTE, visitante.senha))
+            self.assertEqual(sessao.scalar(select(func.count()).select_from(Movimentacao)), 53)
+
     def test_banco_com_dados_desconhecidos_e_recusado(self):
         with Session(self.motor) as sessao, sessao.begin():
             sessao.add(Usuario("Existente", "existente@example.com", "hash-ficticio"))

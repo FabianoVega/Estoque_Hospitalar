@@ -8,6 +8,7 @@ from app.email_cadastro import carregar_configuracao_smtp, confirmacao_email_hab
 from app.estoque_routes import estoque_route
 from app.itens_routes import itens_router
 from app.observabilidade import configurar_observabilidade
+from app.proxy import configurar_proxy
 from app.security import validar_chave_jwt
 from app.usuarios_routes import usuarios_router
 from app.configuracao_portfolio import portfolio_habilitado, validar_destino_portfolio
@@ -28,6 +29,7 @@ async def vida_da_aplicacao(app: FastAPI):
 app = FastAPI(title="Estoque hospitalar", debug=False, lifespan=vida_da_aplicacao)
 
 configurar_observabilidade(app)
+configurar_proxy(app)
 
 app.include_router(auth_router)
 app.include_router(estoque_route)

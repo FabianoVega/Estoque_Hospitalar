@@ -17,6 +17,7 @@ from database.model import (
 from app.schemas import EntradaEstoqueSchema, SaidaEstoqueSchema
 from app.dependences import pegar_usuario_atual, exigir_farmaceutico
 from app import estoque_routes as rotas
+from app import estoque_servico
 
 
 class TestEstoque(unittest.TestCase):
@@ -37,7 +38,7 @@ class TestEstoque(unittest.TestCase):
             tzinfo=ZoneInfo("America/Sao_Paulo")
         )
         relogio = patch.object(
-            rotas, "_agora_hospital", return_value=self.agora
+            estoque_servico, "_agora_hospital", return_value=self.agora
         )
         relogio.start()
         self.addCleanup(relogio.stop)

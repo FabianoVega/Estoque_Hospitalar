@@ -29,18 +29,24 @@ O portfólio não lê `.env.homologacao` nem utiliza credenciais do desenvolvime
 | --- | --- |
 | `visitante@portfolio.example.com` | Consulta pelo botão público. |
 | `admin@portfolio.example.com` | Administração, sem papel operacional. |
-| `farmacia@portfolio.example.com` | Farmácia: cadastros, entradas e saídas. |
+| `farmacia@portfolio.example.com` | Farmácia: cadastros, entradas, saídas e estornos. |
 | `enfermagem@portfolio.example.com` | Enfermagem: saídas com destino. |
 | `pendente@portfolio.example.com` | Sem liberação. |
 | `inativo@portfolio.example.com` | Consulta desativada. |
 
-A senha das contas de equipe é `PORTFOLIO_SENHA_EQUIPE`, no arquivo local `.env.portfolio`. Não publique esse arquivo ou essa senha. A conta visitante tem credencial pública deliberada; alterar seu papel bloqueia login e tokens existentes enquanto o modo de portfólio está ativo.
+A senha das contas de equipe é `PORTFOLIO_SENHA_EQUIPE`, no arquivo local `.env.portfolio`. Mantenha esse arquivo privado. Para renovar a senha da equipe e invalidar as sessões anteriores, execute a partir da raiz do projeto.
+
+~~~powershell
+.\iniciar-portfolio.ps1 -RotacionarEquipe
+~~~
+
+O visitante continua disponível pelo botão público com acesso de consulta.
 
 ## Dados e reinicialização
 
 A carga cria seis contas, nove categorias, quatro destinos, oito medicamentos, seis materiais, dezoito lotes e cinquenta e três movimentações. Cada saldo é reconciliado com entradas menos saídas. Há lote vencido, vencendo no dia da criação, zerado e material sem validade. Não há pacientes ou dados clínicos.
 
-As datas são relativas à primeira carga e envelhecem normalmente. Uma reinicialização não renova validades, senhas ou registros. A carga só aceita banco vazio ou demonstração identificada; recusa dados desconhecidos. Não há limpeza automática. Uma falha na carga reverte a transação inteira.
+As datas são relativas à primeira carga e envelhecem normalmente. Uma reinicialização mantém validades e registros. A inicialização aplica às contas de equipe a senha configurada para a demonstração. A carga só aceita banco vazio ou demonstração identificada; recusa dados desconhecidos. Não há limpeza automática. Uma falha na carga reverte a transação inteira.
 
 ## Parar e diagnosticar
 
@@ -67,11 +73,11 @@ No navegador, pelo responsável pelo projeto:
 2. Confira Visão geral, Medicamentos, Materiais, Lotes e Histórico; teste busca e paginação.
 3. Reduza a janela para celular e confira menu, campos e tabelas.
 4. Confira que o visitante não vê ações de cadastro, entrada, saída ou gestão de usuários.
-5. Em apresentação guiada, use uma conta operacional para uma entrada e uma saída, conferindo saldo e histórico.
+5. Em apresentação guiada, registre uma entrada e uma saída. No Histórico, use o perfil Farmacêutico para estornar a saída e confira o motivo, o vínculo e a devolução ao saldo.
 
-## Publicar mantendo o código privado
+## Publicar a demonstração
 
-Mantenha o repositório atual privado. A [apresentação pública](APRESENTACAO_PUBLICA.md) pode ser copiada para um repositório público de apresentação ou para o README do perfil. Após a conferência visual, acrescente capturas e um vídeo curto com estes dados fictícios.
+O [repositório de portfólio](https://github.com/FabianoVega/Estoque_Hospitalar) reúne o código, as capturas e o vídeo. Use uma base dedicada com os dados fictícios para disponibilizar o aplicativo fora do computador local.
 
 Para um endereço externo, a hospedagem precisa receber a API, o build do frontend e um PostgreSQL dedicado. O `Dockerfile` já reúne frontend e API. O `render.yaml` existente é um ponto de partida para publicação manual, mas **não inicializa os dados do portfólio**. Prepare banco `estoque_portfolio`, migrações, carga e papel restrito antes de ativar `ESTOQUE_PORTFOLIO=1` na API. O serviço web não deve executar a inicialização nem receber a senha do proprietário.
 

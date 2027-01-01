@@ -165,6 +165,22 @@ for (const status of [200, 201]) test(`saída confirma status ${status} e preser
   assert.equal(v.aviso, 'Este lote vence hoje.')
   assert.deepEqual(JSON.parse(chamadas[0].opcoes.body), dados)
 })
+test('estorno confirma a operação inversa e sua referência ao original', async () => {
+  const { estornar } = carregar('services/estoque.ts')
+  const chaveEstorno = '86ec30cb-b4dd-4ff0-a506-206b0c80a137'
+  const motivo = 'Correção do lançamento'
+  const inverso = {
+    ...movimento, id: 9, tipo_movimentacao: 'entrada', chave_operacao: chaveEstorno,
+    descricao: motivo, local_destino_id: null, local_destino: null, estorno_de_id: movimento.id,
+  }
+  responder(inverso, 201)
+  assert.deepEqual(await estornar('x', movimento, chaveEstorno, motivo), inverso)
+  assert.equal(chamadas[0].url, '/api/estoque/movimentacoes/7/estorno')
+  assert.deepEqual(JSON.parse(chamadas[0].opcoes.body), { chave_operacao: chaveEstorno, motivo })
+  responder({ ...inverso, estorno_de_id: 8 }, 200)
+  await assert.rejects(estornar('x', movimento, chaveEstorno, motivo), e => e.resultadoIncerto === true)
+})
+
 test('saída sem destino é recusada antes de enviar', async () => {
   responder(movimento, 201)
   await assert.rejects(carregar('services/estoque.ts').movimentar('x', 2, 'saida', { ...dados, local_destino_id: undefined }))

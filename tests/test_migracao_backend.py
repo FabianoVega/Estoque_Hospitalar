@@ -168,7 +168,7 @@ class TestMigracaoBackend(unittest.TestCase):
         endereco = f"/estoque/lotes/{lote['id']}"
         postar(f"{endereco}/entradas", "farmaceutico", {"chave_operacao": str(uuid4()), "quantidade": 10})
 
-        def duas_saidas(dados):
+        def enviar_concorrentes(rota, perfil, dados):
             barreira = Barrier(2, timeout=5)
 
             def sincronizar(cursor_conn, cursor, instrucao, *args):
@@ -177,7 +177,7 @@ class TestMigracaoBackend(unittest.TestCase):
 
             def enviar(payload):
                 return cliente.post(
-                    f"{endereco}/saidas", headers=cabecalho("pendente"), json=payload,
+                    rota, headers=cabecalho(perfil), json=payload,
                 )
 
             event.listen(app_motor, "before_cursor_execute", sincronizar)
@@ -188,10 +188,13 @@ class TestMigracaoBackend(unittest.TestCase):
                 event.remove(app_motor, "before_cursor_execute", sincronizar)
 
         saida = {"quantidade": 7, "local_destino_id": destino["id"]}
-        disputa = duas_saidas([{**saida, "chave_operacao": str(uuid4())} for _ in range(2)])
+        rota_saida = f"{endereco}/saidas"
+        disputa = enviar_concorrentes(
+            rota_saida, "pendente", [{**saida, "chave_operacao": str(uuid4())} for _ in range(2)],
+        )
         self.assertEqual(sorted(r.status_code for r in disputa), [201, 409], [r.text for r in disputa])
         repeticao = {**saida, "quantidade": 1, "chave_operacao": str(uuid4())}
-        reenvios = duas_saidas([repeticao, repeticao])
+        reenvios = enviar_concorrentes(rota_saida, "pendente", [repeticao, repeticao])
         self.assertEqual(sorted(r.status_code for r in reenvios), [200, 201], [r.text for r in reenvios])
         self.assertEqual(reenvios[0].json(), reenvios[1].json())
 
@@ -208,6 +211,23 @@ class TestMigracaoBackend(unittest.TestCase):
                 SELECT count(*) FROM movimentacoes WHERE lote_id = :id
             """), {"id": lote["id"]}), 3)
             self.assertEqual(conexao.scalar(text("SELECT count(*) FROM auditoria_acessos")), 1)
+
+        original = next(resposta.json() for resposta in disputa if resposta.status_code == 201)
+        rota_estorno = f"/estoque/movimentacoes/{original['id']}/estorno"
+        tentativas = [
+            {"chave_operacao": str(uuid4()), "motivo": "Correção concorrente do lançamento"} for _ in range(2)
+        ]
+        estornos = enviar_concorrentes(rota_estorno, "farmaceutico", tentativas)
+        self.assertEqual(sorted(r.status_code for r in estornos), [201, 409], [r.text for r in estornos])
+        indice = next(i for i, resposta in enumerate(estornos) if resposta.status_code == 201)
+        registrado = estornos[indice].json()
+        self.assertEqual(registrado["estorno_de_id"], original["id"])
+        self.assertEqual(postar(rota_estorno, "farmaceutico", tentativas[indice], 200), registrado)
+        with motor.connect() as conexao:
+            self.assertEqual(conexao.scalar(text("SELECT quantidade FROM lotes WHERE id = :id"), {"id": lote["id"]}), 9)
+            self.assertEqual(conexao.scalar(text(
+                "SELECT count(*) FROM movimentacoes WHERE estorno_de_id = :id"
+            ), {"id": original["id"]}), 1)
 
         for comando in (
             "UPDATE movimentacoes SET descricao = 'alterado' WHERE false",

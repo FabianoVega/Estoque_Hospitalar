@@ -188,6 +188,7 @@ class MovimentacaoListagemSchema(BaseModel):
     quantidade: int
     data_movimentacao: datetime
     local_destino: str | None
+    estorno_de_id: int | None = None
     item: ReferenciaItemEstoqueSchema
 
 
@@ -218,6 +219,13 @@ class EntradaEstoqueSchema(MovimentacaoSchema):
 class SaidaEstoqueSchema(MovimentacaoSchema):
     tipo_movimentacao: Literal["saida"] = "saida"
     local_destino_id: IdCadastro
+
+class EstornoEstoqueSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chave_operacao: UUID
+    motivo: Annotated[str, BeforeValidator(limpar_rotulo), Field(min_length=1, max_length=500)]
+
 
 class UsuarioRespostaSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)

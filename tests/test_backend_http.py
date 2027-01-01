@@ -70,6 +70,67 @@ class TestBackendHTTP(unittest.TestCase):
     def _destino(self, nome):
         return self._enviar("POST", "/cadastros/locais-destino", "admin", {"nome": nome}, 201)["id"]
 
+    def test_unidade_diferencia_apresentacoes_com_a_mesma_dosagem(self):
+        cadastro = "/estoque/adicionar_medicamento"
+        comum = {"nome": "Apresentação de teste", "dosagem": 1.0}
+        mg = self._enviar("POST", cadastro, "farmaceutico", {**comum, "unidade_dosagem": "mg"}, 201)
+        grama = self._enviar("POST", cadastro, "farmaceutico", {**comum, "unidade_dosagem": "g"}, 201)
+        self.assertNotEqual(mg["id"], grama["id"])
+        self._enviar("POST", cadastro, "farmaceutico", {**comum, "unidade_dosagem": "mg"}, 409)
+        alterar = f"/estoque/medicamentos/{grama['id']}"
+        self._enviar("PUT", alterar, "farmaceutico", {**comum, "unidade_dosagem": "mg"}, 409)
+        self.assertEqual(self._requisitar("GET", alterar, "consulta").json()["unidade_dosagem"], "g")
+
+    def test_estorno_preserva_original_saldo_e_idempotencia(self):
+        item = self._enviar("POST", "/estoque/adicionar_medicamento", "farmaceutico", {
+            "nome": "Apresentação estornável", "dosagem": 10, "unidade_dosagem": "mg",
+        }, 201)
+        lotes = f"/estoque/itens/{item['id']}/lotes"
+        lote = self._enviar("POST", lotes, "farmaceutico", {
+            "numero_lote": "EST-1", "data_validade": (date.today() + timedelta(days=5)).isoformat(),
+        }, 201)
+        base = f"/estoque/lotes/{lote['id']}"
+        entrada = self._enviar("POST", f"{base}/entradas", "farmaceutico", {
+            "chave_operacao": str(uuid4()), "quantidade": 10, "descricao": "Recebimento original",
+        }, 201)
+        destino = self._destino("Unidade de teste")
+        saida = self._enviar("POST", f"{base}/saidas", "enfermagem", {
+            "chave_operacao": str(uuid4()), "quantidade": 4, "local_destino_id": destino,
+        }, 201)
+        estorno_saida = f"/estoque/movimentacoes/{saida['id']}/estorno"
+        estorno_entrada = f"/estoque/movimentacoes/{entrada['id']}/estorno"
+        dados = {"chave_operacao": str(uuid4()), "motivo": "  Ajuste de lançamento  "}
+        for perfil in ("enfermagem", "consulta", "admin"):
+            self._enviar("POST", estorno_saida, perfil, dados, 403)
+        self._enviar("POST", estorno_saida, "farmaceutico", {**dados, "motivo": "  "}, 422)
+        self._enviar("POST", estorno_entrada, "farmaceutico", dados, 409)
+        self.assertEqual(self._requisitar("GET", lotes, "consulta").json()[0]["quantidade"], 6)
+
+        with patch.object(Session, "commit", side_effect=SQLAlchemyError("Falha simulada")):
+            self._enviar("POST", estorno_saida, "farmaceutico", dados, 500)
+        self.assertEqual(self._requisitar("GET", lotes, "consulta").json()[0]["quantidade"], 6)
+
+        inverso = self._enviar("POST", estorno_saida, "farmaceutico", dados, 201)
+        self.assertEqual(inverso["estorno_de_id"], saida["id"])
+        self.assertEqual((inverso["tipo_movimentacao"], inverso["quantidade"]), ("entrada", 4))
+        self.assertEqual(inverso["descricao"], "Ajuste de lançamento")
+        self.assertIsNone(inverso["local_destino_id"])
+        self.assertEqual(self._enviar("POST", estorno_saida, "farmaceutico", dados, 200), inverso)
+        self._enviar("POST", estorno_saida, "farmaceutico", {**dados, "motivo": "Outro motivo"}, 409)
+        novo = {**dados, "chave_operacao": str(uuid4())}
+        self._enviar("POST", estorno_saida, "farmaceutico", novo, 409)
+        self._enviar("POST", f"/estoque/movimentacoes/{inverso['id']}/estorno", "farmaceutico", novo, 409)
+
+        inverso_entrada = self._enviar("POST", estorno_entrada, "farmaceutico", novo, 201)
+        self.assertEqual((inverso_entrada["tipo_movimentacao"], inverso_entrada["quantidade"]), ("saida", 10))
+        self.assertEqual(self._requisitar("GET", lotes, "consulta").json()[0]["quantidade"], 0)
+        registros = self._requisitar("GET", f"{base}/movimentacoes", "consulta").json()["itens"]
+        self.assertEqual(len(registros), 4)
+        originais = {registro["id"]: registro for registro in registros if registro["estorno_de_id"] is None}
+        self.assertEqual(originais[saida["id"]]["local_destino_id"], destino)
+        self.assertEqual(originais[saida["id"]]["estorno_id"], inverso["id"])
+        self.assertEqual(originais[entrada["id"]]["descricao"], entrada["descricao"])
+
     def test_perfis_tambem_sao_verificados_nas_rotas_http(self):
         for perfil in (None, "pendente", "admin", "farmaceutico", "enfermagem", "consulta"):
             leitura = 401 if perfil is None else 403 if perfil == "pendente" else 200

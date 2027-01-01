@@ -8,9 +8,19 @@ from sqlalchemy import case, func, select, text
 from sqlalchemy.orm import Session
 
 from app.configuracao_portfolio import EMAIL_VISITANTE, SENHA_VISITANTE
-from app.security import gerar_hash
+from app.security import gerar_hash, verificar_senha
 from database.model import (
     Base, CategoriaItem, LocalDestino, Lote, Medicamento, Movimentacao, Usuario,
+)
+
+
+PERFIS_DEMO = (
+    ("admin", "Gestão · demonstração", "", True, True),
+    ("farmacia", "Ana · farmácia fictícia", "farmaceutico", False, True),
+    ("enfermagem", "Bruno · enfermagem fictícia", "enfermagem", False, True),
+    ("visitante", "Visitante do portfólio", "consulta", False, True),
+    ("pendente", "Conta aguardando liberação", "", False, False),
+    ("inativo", "Conta desativada de exemplo", "consulta", False, False),
 )
 
 
@@ -56,6 +66,12 @@ def semear_portfolio(sessao: Session, senha_equipe: str, agora: datetime | None 
         ):
             raise RuntimeError("Confira a conta de consulta da demonstração; a carga não altera contas existentes.")
         conferir_saldos(sessao)
+        emails_equipe = [
+            f"{email}@portfolio.example.com" for email, *_ in PERFIS_DEMO if email != "visitante"
+        ]
+        for usuario in sessao.scalars(select(Usuario).where(Usuario.email.in_(emails_equipe))):
+            if not verificar_senha(senha_equipe, usuario.senha):
+                usuario.senha = gerar_hash(senha_equipe)
         return False
     for tabela in Base.metadata.sorted_tables:
         if sessao.execute(select(tabela).limit(1)).first() is not None:
@@ -66,16 +82,8 @@ def semear_portfolio(sessao: Session, senha_equipe: str, agora: datetime | None 
         raise ValueError("Informe um horário com fuso para gerar a demonstração.")
     hoje = agora.astimezone(ZoneInfo("America/Sao_Paulo")).date()
     instante = agora.astimezone(timezone.utc).replace(tzinfo=None)
-    perfis = [
-        ("admin", "Gestão · demonstração", "", True, True),
-        ("farmacia", "Ana · farmácia fictícia", "farmaceutico", False, True),
-        ("enfermagem", "Bruno · enfermagem fictícia", "enfermagem", False, True),
-        ("visitante", "Visitante do portfólio", "consulta", False, True),
-        ("pendente", "Conta aguardando liberação", "", False, False),
-        ("inativo", "Conta desativada de exemplo", "consulta", False, False),
-    ]
     usuarios = {}
-    for email, nome, funcao, admin, ativo in perfis:
+    for email, nome, funcao, admin, ativo in PERFIS_DEMO:
         usuario = Usuario(
             nome=nome, email=f"{email}@portfolio.example.com",
             senha=gerar_hash(SENHA_VISITANTE if email == "visitante" else senha_equipe),

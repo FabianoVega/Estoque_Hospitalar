@@ -2,7 +2,7 @@
 
 **Medicamentos e materiais, da entrada à distribuição.**
 
-Projeto de portfólio de Fabiano Vega para exercitar desenvolvimento com separação de ambientes, regras de acesso, migrações e validação automatizada. Código-fonte em repositório privado.
+Projeto de portfólio de Fabiano Vega para exercitar desenvolvimento com separação de ambientes, regras de acesso, migrações e validação automatizada. Código-fonte no [GitHub](https://github.com/FabianoVega/Estoque_Hospitalar).
 
 ## O problema
 
@@ -13,7 +13,7 @@ Um saldo isolado não explica o que aconteceu com um item. A proposta é acompan
 - Medicamentos e materiais com categorias, unidades de controle e especificações.
 - Lotes, validades e saldos, incluindo consulta de estoque vencido e vencendo no dia.
 - Entradas e saídas com destino obrigatório na distribuição.
-- Histórico por lote e filtros para localizar itens e movimentações.
+- Histórico por lote, filtros e estornos com motivo, responsável e vínculo com o lançamento original.
 - Perfis de administração, farmácia, enfermagem e consulta; liberação de contas e auditoria de alterações de acesso.
 - Confirmação de e-mail configurável no cadastro, exercitada em homologação com captura local de mensagens.
 
@@ -36,9 +36,9 @@ Python · FastAPI · SQLAlchemy · PostgreSQL · Alembic · React · TypeScript 
 1. **Visão geral:** compare saldo não vencido, vencido e vencendo hoje.
 2. **Medicamentos e materiais:** mostre os campos próprios de cada tipo de item.
 3. **Lotes:** localize um item com dois lotes e explique a rastreabilidade por validade.
-4. **Histórico:** acompanhe uma entrada e uma distribuição para uma unidade fictícia.
+4. **Histórico:** acompanhe uma saída para uma unidade fictícia e o estorno que recompõe o saldo.
 5. **Decisão técnica:** explique como uma operação repetida e duas retiradas simultâneas são tratadas, usando os testes como evidência.
 
 ## Estado
 
-Demonstração local disponível; endereço público pendente de publicação. Relatórios e estorno estão planejados. Projeto individual de estudo aplicado e simulação de desenvolvimento, sem implantação em hospital real.
+Demonstração local com dados fictícios. Relatórios e um endereço público para a aplicação são evoluções futuras.

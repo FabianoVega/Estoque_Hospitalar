@@ -126,7 +126,7 @@ function Layout({ tokenAcesso, onSair, demonstracao }: { tokenAcesso: string; on
           <Route path="/lotes" element={<Lotes {...props} podeGerenciar={farmaceutico} />} />
           <Route path="/entradas" element={<Movimentacoes key="entrada" {...props} usuarioId={usuarioAtual.id} tipo="entrada" permitido={farmaceutico} />} />
           <Route path="/saidas" element={<Movimentacoes key="saida" {...props} usuarioId={usuarioAtual.id} tipo="saida" permitido={podeSair} />} />
-          <Route path="/historico" element={<Historico {...props} />} />
+          <Route path="/historico" element={<Historico {...props} podeEstornar={farmaceutico} />} />
           <Route path="/cadastros/categorias" element={podeGerenciarCadastros ? <Cadastros key="categorias" {...props} tipo="categorias" /> : negado} />
           <Route path="/cadastros/locais-destino" element={podeGerenciarCadastros ? <Cadastros key="locais" {...props} tipo="locais-destino" /> : negado} />
           <Route path="/usuarios" element={usuarioAtual.admin ? <Usuarios {...props} usuarioId={usuarioAtual.id} /> : negado} />

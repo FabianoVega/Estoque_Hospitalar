@@ -190,12 +190,17 @@ function TabelaMovimentacoes({ itens, tipo }: { itens: MovimentacaoListagem[]; t
       </TableHead>
       <TableBody>
         {itens.map((movimento) => {
-          const destino = movimento.local_destino ?? 'Sem destino registrado'
+          const destino = movimento.estorno_de_id != null
+            ? 'Ajuste de estoque'
+            : movimento.local_destino ?? 'Sem destino registrado'
           const unidade = movimento.item.grupo === 'material' ? movimento.item.unidade_controle : 'un.'
           return (
             <TableRow key={movimento.id}>
               <TableCell component="th" scope="row">
                 <Typography variant="body2" sx={{ fontWeight: 650 }}>{rotuloItem(movimento.item)}</Typography>
+                {movimento.estorno_de_id != null && <Typography variant="body2" color="text.secondary">
+                  Estorno de #{movimento.estorno_de_id}
+                </Typography>}
                 <Box sx={{ display: { md: 'none' }, mt: 0.5 }}>
                   <Typography variant="body2" color="text.secondary">Lote {movimento.numero_lote}</Typography>
                   {saida && <Typography variant="body2" color="text.secondary">{destino}</Typography>}

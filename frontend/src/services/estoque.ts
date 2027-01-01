@@ -18,6 +18,7 @@ export type MovimentacaoListagem = {
   quantidade: number
   data_movimentacao: string
   local_destino: string | null
+  estorno_de_id?: number | null
   item: ReferenciaItem
 }
 
@@ -38,13 +39,17 @@ function ehLoteListagem(valor: unknown): valor is LoteListagem {
     && inteiro(valor.quantidade) && ehReferenciaItem(valor.item)
 }
 
+function idOpcional(valor: unknown) {
+  return valor === undefined || valor === null || idValido(valor)
+}
+
 function ehMovimentacaoListagem(valor: unknown): valor is MovimentacaoListagem {
   return objeto(valor) && idValido(valor.id)
     && (valor.tipo_movimentacao === 'entrada' || valor.tipo_movimentacao === 'saida')
     && typeof valor.numero_lote === 'string' && inteiro(valor.quantidade) && valor.quantidade > 0
     && typeof valor.data_movimentacao === 'string' && valor.data_movimentacao.endsWith('Z')
     && Number.isFinite(Date.parse(valor.data_movimentacao))
-    && textoOuNulo(valor.local_destino) && ehReferenciaItem(valor.item)
+    && textoOuNulo(valor.local_destino) && idOpcional(valor.estorno_de_id) && ehReferenciaItem(valor.item)
 }
 
 async function listarPaginaEstoque<T extends { id: number; item: ReferenciaItem }>(
@@ -102,10 +107,13 @@ export type Movimentacao = {
   id: number; lote_id: number; medicamento_id: number; usuario_id: number; chave_operacao: string
   tipo_movimentacao: 'entrada' | 'saida'; quantidade: number; descricao: string | null; data_movimentacao: string
   local_destino_id: number | null; local_destino: string | null; aviso?: string | null
+  estorno_de_id?: number | null
+  estorno_id?: number | null
 }
 export const ehMovimentacao = (v: unknown): v is Movimentacao => objeto(v) && idValido(v.id) && idValido(v.lote_id) && idValido(v.medicamento_id) && idValido(v.usuario_id) && typeof v.chave_operacao === 'string' &&
   (v.tipo_movimentacao === 'entrada' || v.tipo_movimentacao === 'saida') && inteiro(v.quantidade) && v.quantidade > 0 && textoOuNulo(v.descricao) && typeof v.data_movimentacao === 'string' && v.data_movimentacao.endsWith('Z') && Number.isFinite(Date.parse(v.data_movimentacao)) &&
   (v.local_destino_id === null || idValido(v.local_destino_id)) && textoOuNulo(v.local_destino) && (v.aviso === undefined || textoOuNulo(v.aviso))
+  && idOpcional(v.estorno_de_id) && idOpcional(v.estorno_id)
 export type OperacaoEstoque = { chave_operacao: string; quantidade: number; descricao: string; local_destino_id?: number }
 export async function movimentar(token: string, loteId: number, tipo: 'entrada' | 'saida', dados: OperacaoEstoque): Promise<Movimentacao> {
   if (!idValido(loteId) || !Number.isInteger(dados.quantidade) || dados.quantidade < 1 || dados.quantidade > 1_000_000 || (tipo === 'saida' && !idValido(dados.local_destino_id))) throw new ErroApi('Confira a quantidade e o destino.')
@@ -113,6 +121,30 @@ export async function movimentar(token: string, loteId: number, tipo: 'entrada' 
   if (!ehMovimentacao(resposta) || resposta.chave_operacao !== dados.chave_operacao || resposta.lote_id !== loteId || resposta.tipo_movimentacao !== tipo || resposta.quantidade !== dados.quantidade || resposta.descricao !== dados.descricao || resposta.local_destino_id !== (tipo === 'saida' ? dados.local_destino_id : null)) throw new ErroApi('Resposta da movimentação não confirmada. Reenvie a mesma operação para conferir.', 0, true)
   return resposta
 }
+export async function estornar(
+  token: string, original: Movimentacao, chaveOperacao: string, motivo: string,
+): Promise<Movimentacao> {
+  const resposta = await requisitar(token, '/estoque/movimentacoes/' + original.id + '/estorno', {
+    method: 'POST',
+    dados: { chave_operacao: chaveOperacao, motivo },
+    esperados: [200, 201],
+    mensagens: {
+      404: 'Movimentação não encontrada.',
+      409: 'Estorno bloqueado. Atualize o histórico e confira o saldo e os registros do lote.',
+      422: 'Informe um motivo válido de até 500 caracteres.',
+    },
+  })
+  const tipoInverso = original.tipo_movimentacao === 'entrada' ? 'saida' : 'entrada'
+  if (!ehMovimentacao(resposta) || resposta.id === original.id || resposta.estorno_de_id !== original.id
+      || resposta.chave_operacao !== chaveOperacao || resposta.tipo_movimentacao !== tipoInverso
+      || resposta.lote_id !== original.lote_id || resposta.medicamento_id !== original.medicamento_id
+      || resposta.quantidade !== original.quantidade || resposta.descricao !== motivo
+      || resposta.local_destino_id !== null) {
+    throw new ErroApi('Resposta do estorno não confirmada. Reenvie a mesma operação para conferir.', 0, true)
+  }
+  return resposta
+}
+
 export async function historico(token: string, loteId: number, antes: number | null, signal: AbortSignal): Promise<{ itens: Movimentacao[]; proximo_antes_id: number | null }> {
   const p = new URLSearchParams({ limite: '10' }); if (antes) p.set('antes_id', String(antes))
   const d = await requisitar(token, `/estoque/lotes/${loteId}/movimentacoes?${p}`, { signal })

@@ -117,7 +117,7 @@ class Medicamento(Base):
     __tablename__ = "medicamentos"
 
     __table_args__ = (
-        UniqueConstraint('nome', 'dosagem', name='uix_nome_dosagem'),
+        UniqueConstraint("nome", "dosagem", "unidade_dosagem", name="uix_nome_dosagem_unidade"),
         UniqueConstraint(
             "nome", "unidade_controle", "especificacao",
             name="uix_material_nome_unidade_especificacao"
@@ -212,6 +212,12 @@ class Movimentacao(Base):
             "chave_operacao",
             name="uix_movimentacao_chave_operacao"
         ),
+        UniqueConstraint("estorno_de_id", name="uix_movimentacao_estorno"),
+        CheckConstraint(
+            "estorno_de_id IS NULL OR (estorno_de_id <> id AND local_destino_id IS NULL "
+            "AND descricao IS NOT NULL AND length(trim(descricao)) > 0)",
+            name="ck_movimentacao_estorno",
+        ),
         CheckConstraint(
             "quantidade > 0",
             name="ck_movimentacao_quantidade_positiva"
@@ -253,6 +259,9 @@ class Movimentacao(Base):
     local_destino_id = Column(
         Integer, ForeignKey("locais_destino.id", name="fk_movimentacao_local_destino"), nullable=True
     )
+    estorno_de_id = Column(
+        Integer, ForeignKey("movimentacoes.id", name="fk_movimentacao_estorno"), nullable=True
+    )
 
     def __init__(
         self,
@@ -264,7 +273,8 @@ class Movimentacao(Base):
         quantidade,
         data_movimentacao,
         descricao="",
-        local_destino_id=None
+        local_destino_id=None,
+        estorno_de_id=None,
     ):
         self.medicamento_id = medicamento_id
         self.lote_id = lote_id
@@ -275,3 +285,4 @@ class Movimentacao(Base):
         self.data_movimentacao = data_movimentacao
         self.descricao = descricao
         self.local_destino_id = local_destino_id
+        self.estorno_de_id = estorno_de_id

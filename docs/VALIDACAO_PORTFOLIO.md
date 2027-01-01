@@ -1,45 +1,27 @@
-# Verificação da entrega local
-
-Resultados executados nesta árvore de trabalho, antes de commit ou publicação:
+# Validação do Estoque Hospitalar
 
 | Verificação | Resultado |
 | --- | --- |
-| Backend: regras, HTTP e migrações SQLite | Incluídos na suíte aprovada. |
-| Integração PostgreSQL 18 descartável | Migrações com preservação de dados, papel restrito e concorrência aprovados. |
-| Suíte completa do backend | 58 testes aprovados, sem testes ignorados. |
-| Contratos do frontend | 27 testes aprovados. |
-| Análise de código do frontend | `npm run lint` aprovado. |
-| Build de produção do frontend | `npm run build` aprovado. |
-| Inicialização Docker | Banco e aplicação saudáveis; inicializador encerrado com código 0. |
-| Repetir a inicialização | Dados preservados, sem nova carga. |
-| HTTP da demonstração em execução | 31 verificações aprovadas, incluindo login, consultas e recusas de escrita do visitante. |
-| Conciliação dos dados fictícios | Todos os 18 saldos iguais às entradas menos as saídas. |
-| Configurações privadas | `.env`, `.env.portfolio` e arquivos de homologação ignorados pelo Git. |
+| Backend | 64 testes aprovados, incluindo API, SQLite e PostgreSQL 18 descartável. |
+| Migrações | Atualização e comparação com os modelos aprovadas. O histórico de uma base anterior foi preservado. |
+| Concorrência | Duas saídas simultâneas respeitam o saldo. Dois estornos simultâneos geram um único registro inverso. |
+| Frontend | 28 testes de contrato, lint e build aprovados. |
+| Navegador | Login, consulta e estorno com confirmação do saldo, em uma prévia fictícia isolada. |
+| Desenvolvimento | Backup conferido antes da atualização. Login e leitura do estoque existentes validados após a migração. |
+| Portfólio | Docker saudável. A senha de equipe anterior foi recusada, a nova funcionou e o acesso de visitante continuou disponível. |
 
-O build ainda avisa que o pacote inicial supera 500 kB minificado. A otimização permanece nas pendências; o aviso não impede gerar ou executar a demonstração.
-
-## Limites desta validação
-
-A conferência visual e os fluxos de interação no navegador permanecem com o responsável pelo projeto, conforme o [roteiro](DEMONSTRACAO.md#conferência-visual). As verificações HTTP não substituem essa conferência. Não houve teste de carga nesta entrega.
-
-O workflow está preparado no repositório local, mas ainda não executou no GitHub. Não houve push, criação de release, alteração da privacidade do repositório ou publicação em hospedagem. A demonstração em `localhost:8088` só pode ser acessada neste computador.
-
-O ambiente descartável utilizado pelos testes foi removido ao final. O banco de portfólio permanece para apresentação. Os bancos de desenvolvimento e homologação não foram migrados ou populados por essa entrega.
+As capturas do README mostram a prévia com dados fictícios. O ensaio de concorrência verifica disputas sobre um lote. O build do Vite emite um aviso sobre o tamanho do pacote inicial.
 
 ## Repetir as verificações
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*.py' -v
+Set-Location frontend
+npm.cmd test
+npm.cmd run lint
+npm.cmd run build
 ```
 
-Sem `ESTOQUE_TEST_POSTGRES_OWNER_URL` e `ESTOQUE_TEST_POSTGRES_APP_URL`, o teste de integração PostgreSQL será ignorado. Essas URLs devem apontar para um banco descartável vazio cujo nome comece com `estoque_teste_`, usando papéis de proprietário e aplicação distintos. Nunca use um banco com dados a preservar. O job de backend da CI provisiona esse banco.
+O teste de integração do PostgreSQL exige `ESTOQUE_TEST_POSTGRES_OWNER_URL` e `ESTOQUE_TEST_POSTGRES_APP_URL` para o mesmo banco descartável e vazio, com nome iniciado por `estoque_teste_` e dois papéis distintos. O [workflow de validação](../.github/workflows/validacao.yml) provisiona esse ambiente.
 
-Na pasta `frontend`:
-
-```powershell
-npm test
-npm run lint
-npm run build
-```
-
-As versões das ações do workflow foram conferidas nos projetos oficiais: [checkout](https://github.com/actions/checkout), [setup-python](https://github.com/actions/setup-python) e [setup-node](https://github.com/actions/setup-node).
+Para repetir o teste no navegador, use os dados fictícios da [demonstração local](DEMONSTRACAO.md).

@@ -1,39 +1,122 @@
-# Estoque hospitalar
+# Estoque Hospitalar
 
-**Medicamentos e materiais, da entrada à distribuição.**
+Controle de medicamentos, materiais, lotes e movimentações. O projeto nasceu de uma necessidade observada em um hospital local, onde parte do controle era feita em planilhas e em papel. Após a apresentação do MVP, o catálogo passou a incluir materiais e locais de destino cadastráveis.
 
-Esse Projeto foi criado para resolver um problema real do hospital local onde eu moro, inicialmente o controle de medicamentos, materiais e suas movimentações era feito via excel e ate mesmo em papel, apresentei a ideia do sistema e criei um MVP simples para apresentar, a avaliação foi satisfatória e foi pedido para adicionar novas funções, no inicio apenas havia controle de medicamentos, porem foi solicitado a adição de materiais e criação de uma tela para criar os locais de saida, esse sistema foi criado com base minha experiencia em suporte, então eu consigo saber as dificuldades dos usuários mesmo antes de liberar o sistema, o resultado é um sistema intuitivo, fácil de se localizar e seguro para o usuario.
+**Estado do projeto** — Demonstração de portfólio com dados fictícios. Uma implantação no hospital é uma possibilidade futura.
 
-Link do video de visao geral do sistema e construção: https://youtu.be/85lomGYff1U
+[Vídeo de apresentação do projeto](https://youtu.be/85lomGYff1U) · [Abrir demonstração local](http://localhost:8088) · [Guia da demonstração](docs/DEMONSTRACAO.md)
 
-Inicialmente por ser um projeto autoral o sistema se encontra com servidor em minha maquina e sem domínio, mas futuramente quero criar um domínio e trabalhar com multi-tenant para quem sabe atender outros hospitais
+## Telas
 
-## O problema
+![Visão geral com saldos e validades de itens fictícios](docs/imagens/visao-geral.jpg)
 
-Um saldo isolado não explica o que aconteceu com um item. A proposta é acompanhar cada lote, sua validade e suas movimentações, identificando o usuário responsável e o local de destino da saída.
+![Histórico de um lote fictício com registro original e seu estorno](docs/imagens/historico-estorno.jpg)
 
-## Funcionalidades disponíveis
+## Rodar a demonstração
 
-- Medicamentos e materiais com categorias, unidades de controle e especificações.
-- Lotes, validades e saldos, incluindo consulta de estoque vencido e vencendo no dia.
-- Entradas e saídas com destino obrigatório na distribuição.
-- Histórico por lote e filtros para localizar itens e movimentações.
-- Perfis de administração, farmácia, enfermagem e consulta; liberação de contas e auditoria de alterações de acesso.
-- Confirmação de e-mail configurável no cadastro, exercitada em homologação com captura local de mensagens.
+Com o Docker Desktop iniciado, execute no PowerShell.
 
-## Decisões técnicas
+```powershell
+git clone https://github.com/FabianoVega/Estoque_Hospitalar.git
+Set-Location Estoque_Hospitalar
+.\iniciar-portfolio.ps1
+```
 
-**Integridade do estoque:** saldo e histórico são confirmados juntos. O PostgreSQL controla disputas pelo mesmo lote. A chave de operação permite reapresentar uma movimentação quando a resposta se perde, evitando uma nova baixa pelo mesmo envio.
+Abra [localhost:8088](http://localhost:8088) e clique em **Explorar demonstração**. O Compose monta a interface, aplica as migrações e prepara uma base fictícia em um PostgreSQL exclusivo. O visitante pode consultar o estoque sem criar conta.
 
-**Permissões no servidor:** o menu acompanha o perfil, e a API verifica a autorização em cada operação. A administração não recebe automaticamente o papel de farmacêutico.
+## O que o sistema faz
 
-**Demonstração isolada:** dados fictícios em banco e volume próprios. O visitante consulta sem cadastro. As credenciais operacionais ficam com o responsável pelo projeto.
+- Acompanha medicamentos e materiais por categoria, lote, saldo e validade. `1 mg` e `1 g` são apresentações distintas.
+- Registra entradas e saídas por lote, com destino cadastrado para a distribuição.
+- Permite ao farmacêutico estornar um lançamento pelo **Histórico**. O estorno exige motivo, registra o movimento inverso, aponta para o original e guarda o responsável.
+- Permite ao administrador liberar contas e atribuir perfis, com registro de quem fez cada alteração.
 
-**Evolução verificável:** banco versionado com Alembic, testes de regras de negócio, HTTP e contratos do frontend. A integração com PostgreSQL verifica migrações, permissões e concorrência.
+| Perfil | Acesso no estoque |
+| --- | --- |
+| Administrador | Gerencia contas, categorias e locais de destino e consulta o estoque. |
+| Farmacêutico | Gerencia itens e lotes, registra entradas e saídas, estorna lançamentos e gerencia cadastros auxiliares. |
+| Enfermagem | Consulta o estoque e registra saídas com destino ativo. |
+| Consulta | Visualiza o estoque e o histórico. |
 
-## Tecnologias
+## Como o código está organizado
 
-Python · FastAPI · SQLAlchemy · PostgreSQL · Alembic · React · TypeScript · Material UI · Vite · Docker Compose · GitHub Actions.
+| Pasta | Responsabilidade |
+| --- | --- |
+| `app/` | API FastAPI, autenticação, permissões e serviços. As rotas de estoque traduzem HTTP e delegam as transações a `estoque_servico.py`. |
+| `database/` | Modelos SQLAlchemy, conexão PostgreSQL e permissões do papel da API. |
+| `alembic/` | Migrações versionadas que atualizam um banco existente. |
+| `frontend/` | Interface React com TypeScript, construída pelo Vite. |
+| `tests/` | Testes da API, regras de negócio, migrações e concorrência no PostgreSQL. |
 
+Python foi escolhido também para permitir reaproveitar as regras de estoque em futuras automações. O PostgreSQL mantém saldo e histórico na mesma transação. A trava por lote e a chave de operação protegem registros simultâneos e reenvios. A conta da API pode acrescentar movimentações ao histórico. O estorno é uma segunda movimentação, com vínculo único ao original.
 
+## Desenvolvimento no Windows
 
+Use Python 3.14, Node.js, npm e Docker Desktop. Para criar um ambiente novo, copie `.env.example` para `.env` e preencha as senhas e a chave JWT com valores locais.
+
+```powershell
+Copy-Item .env.example .env
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+docker compose up -d --wait postgres
+docker compose exec postgres psql -U postgres -d estoque_dev
+```
+
+No `psql`, crie o papel com o nome e a senha configurados em `POSTGRES_APP_USER` e `POSTGRES_APP_PASSWORD`.
+
+```sql
+CREATE ROLE estoque_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+\password estoque_app
+\q
+```
+
+Aplique as migrações com o proprietário do esquema. Os comandos abaixo usam o PostgreSQL local da porta 5433.
+
+```powershell
+$env:DATABASE_URL = 'postgresql+psycopg://127.0.0.1:5433/estoque_dev'
+$env:POSTGRES_APP_USER = 'postgres'
+$senhaMigracao = Read-Host 'Senha do postgres local' -AsSecureString
+$env:POSTGRES_APP_PASSWORD = [System.Net.NetworkCredential]::new('', $senhaMigracao).Password
+try {
+    .\.venv\Scripts\python.exe -m alembic upgrade head
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao aplicar as migrações.' }
+    .\.venv\Scripts\python.exe -m alembic check
+    if ($LASTEXITCODE -ne 0) { throw 'Os modelos e o banco estão diferentes.' }
+} finally {
+    Remove-Item Env:DATABASE_URL, Env:POSTGRES_APP_USER, Env:POSTGRES_APP_PASSWORD
+}
+Get-Content -Raw database/permissoes_postgres.sql |
+    docker compose exec -T postgres psql -U postgres -d estoque_dev -v ON_ERROR_STOP=1 -v papel=estoque_app
+```
+
+Em terminais separados, suba a API e a interface.
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers
+```
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+A interface abre na [porta 5173](http://127.0.0.1:5173) e a API tem [Swagger na porta 8000](http://127.0.0.1:8000/docs). Se usar outra porta para a API, ajuste `ESTOQUE_API_PROXY` no terminal do frontend antes de iniciar o Vite. Um operador autorizado prepara a primeira conta administrativa. Os cadastros públicos ficam pendentes até a liberação.
+
+### API e implantação
+
+- A rota `POST /estoque/movimentacoes/{id}/estorno` recebe `chave_operacao` (UUID) e `motivo`. Um reenvio idêntico devolve o estorno já gravado. Se o saldo atual não permitir corrigir uma entrada, a API devolve `409`.
+- O limite de login usa o endereço da conexão por padrão. Atrás de um proxy que mantém a cadeia de origens, configure `ESTOQUE_PROXIES_CONFIAVEIS` com os IPs ou CIDRs confirmados desse proxy, separados por vírgula. Mantenha `--no-proxy-headers` no Uvicorn para que a API faça a validação. [Documentação do FastAPI em português](https://fastapi.tiangolo.com/pt/advanced/behind-a-proxy/)
+- A configuração e as credenciais locais ficam nos arquivos `.env`. Para renovar a senha da equipe fictícia e invalidar as sessões anteriores, use `.\iniciar-portfolio.ps1 -RotacionarEquipe`. [Guia de segurança do GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
+
+### Testes
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*.py' -v
+Set-Location frontend
+npm.cmd test
+npm.cmd run lint
+npm.cmd run build
+```
+
+O GitHub Actions roda também o ensaio em PostgreSQL descartável, com um papel limitado para a API. Consulte o [workflow de validação](.github/workflows/validacao.yml) e o [guia de validação](docs/VALIDACAO_PORTFOLIO.md).

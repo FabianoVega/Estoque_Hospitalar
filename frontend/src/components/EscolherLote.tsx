@@ -6,20 +6,21 @@ import type { Lote } from '../services/estoque'
 import { dataBR } from '../utils/formatacao'
 import { Consulta, Paginacao } from './Consulta'
 
-export default function EscolherLote({ tokenAcesso, onSair, itemId, lote, onSelecionar, noFormulario = false }: {
+export default function EscolherLote({ tokenAcesso, onSair, itemId, lote, onSelecionar, noFormulario = false, revisao = 0 }: {
   tokenAcesso: string
   onSair: () => void
   itemId: number
   lote: Lote | null
   onSelecionar: (lote: Lote | null) => void
   noFormulario?: boolean
+  revisao?: number
 }) {
   const [pagina, setPagina] = useState(0)
   const carregar = useCallback(
     (signal: AbortSignal) => listarLotesItem(tokenAcesso, itemId, pagina, signal),
     [tokenAcesso, itemId, pagina],
   )
-  const consulta = useConsulta(carregar, onSair)
+  const consulta = useConsulta(carregar, onSair, revisao)
   const conteudo = (
     <Consulta estado={consulta.estado} repetir={consulta.repetir}>
       {(dados) => (
