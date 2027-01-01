@@ -35,12 +35,5 @@ Um saldo isolado não explica o que aconteceu com um item. A proposta é acompan
 
 Python · FastAPI · SQLAlchemy · PostgreSQL · Alembic · React · TypeScript · Material UI · Vite · Docker Compose · GitHub Actions.
 
-## Roteiro de três minutos
-
-1. **Visão geral:** compare saldo não vencido, vencido e vencendo hoje.
-2. **Medicamentos e materiais:** mostre os campos próprios de cada tipo de item.
-3. **Lotes:** localize um item com dois lotes e explique a rastreabilidade por validade.
-4. **Histórico:** acompanhe uma entrada e uma distribuição para uma unidade fictícia.
-5. **Decisão técnica:** explique como uma operação repetida e duas retiradas simultâneas são tratadas, usando os testes como evidência.
 
 
