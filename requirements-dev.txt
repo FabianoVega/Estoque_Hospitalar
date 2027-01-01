@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Cliente utilizado pelos testes HTTP
+httpx2==2.16.2

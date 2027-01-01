@@ -1,0 +1,25 @@
+name: estoque-homologacao
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: estoque_homologacao
+    env_file:
+      - path: .env.postgres-homologacao
+        format: raw
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - homologacao_dados:/var/lib/postgresql
+
+  mailpit:
+    image: axllent/mailpit:v1.35.0
+    environment:
+      MP_MAX_MESSAGES: "100"
+    ports:
+      - "127.0.0.1:1026:1025"
+      - "127.0.0.1:8026:8025"
+
+volumes:
+  homologacao_dados:
