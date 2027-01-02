@@ -41,4 +41,8 @@ Python · FastAPI · SQLAlchemy · PostgreSQL · Alembic · React · TypeScript 
 
 ## Estado
 
-Demonstração local com dados fictícios. Relatórios e um endereço público para a aplicação são evoluções futuras.
+Demonstração local com dados fictícios. Relatórios e um endereço público estável para a aplicação são evoluções futuras.
+
+## Previsão de consumo
+
+Ao agregar consumo por item e data, exclua as saídas originais que foram estornadas e as movimentações de estorno, identificadas por `estorno_de_id`. Uma saída de cinco unidades na segunda, estornada na terça, fica fora do consumo dos dois dias.

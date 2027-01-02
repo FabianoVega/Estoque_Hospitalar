@@ -137,7 +137,8 @@ function DialogoEstorno({ original, tokenAcesso, onSair, onFechar, onConfirmar }
   const [chave] = useState(() => crypto.randomUUID())
   const operacao = useOperacao(onSair)
   const normalizado = motivo.trim().normalize('NFC')
-  const invalido = !normalizado || normalizado.length > 500
+  const tamanhoMotivo = Array.from(normalizado).length
+  const invalido = tamanhoMotivo < 5 || tamanhoMotivo > 500
   const quantidade = original.quantidade.toLocaleString('pt-BR')
 
   function enviar(evento: FormEvent<HTMLFormElement>) {
@@ -159,7 +160,8 @@ function DialogoEstorno({ original, tokenAcesso, onSair, onFechar, onConfirmar }
         <TextField autoFocus fullWidth required sx={{ mt: 2 }} label="Motivo do estorno"
           value={motivo} onChange={evento => setMotivo(evento.target.value)}
           disabled={operacao.enviando || operacao.incerto}
-          slotProps={{ htmlInput: { maxLength: 500 } }}
+          helperText="Use de 5 a 500 caracteres."
+          error={tamanhoMotivo > 500}
         />
         {operacao.erro && <Alert severity={operacao.incerto ? 'warning' : 'error'} sx={{ mt: 2 }}>
           {operacao.erro}

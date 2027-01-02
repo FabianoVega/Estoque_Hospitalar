@@ -131,7 +131,7 @@ export async function estornar(
     mensagens: {
       404: 'Movimentação não encontrada.',
       409: 'Estorno bloqueado. Atualize o histórico e confira o saldo e os registros do lote.',
-      422: 'Informe um motivo válido de até 500 caracteres.',
+      422: 'Informe um motivo de 5 a 500 caracteres.',
     },
   })
   const tipoInverso = original.tipo_movimentacao === 'entrada' ? 'saida' : 'entrada'

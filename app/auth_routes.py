@@ -3,6 +3,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.configuracao_portfolio import portfolio_habilitado
 from app.confirmacao_cadastro import (
     SEGUNDOS_REENVIO, VALIDADE_MINUTOS, confirmar_codigo, consumir_comprovante, solicitar_codigo,
 )
@@ -72,6 +73,9 @@ def criar_conta(
     usuario: UsuarioSchema,
     session: Session = Depends(pegar_sessao)
 ):
+    if portfolio_habilitado():
+        raise HTTPException(status_code=403, detail="Use a conta de visitante para explorar a demonstração.")
+
     email = str(usuario.email).casefold()
 
     try:

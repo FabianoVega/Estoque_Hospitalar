@@ -154,7 +154,9 @@ export default function App() {
   const encerrarSessao = useCallback(() => setTokenAcesso(null), [])
   return <ThemeProvider theme={tema}><CssBaseline /><BrowserRouter><Routes>
     <Route path="/login" element={tokenAcesso ? <Navigate to="/" replace /> : <Login onEntrar={setTokenAcesso} demonstracao={demonstracao} />} />
-    <Route path="/criar-conta" element={tokenAcesso ? <Navigate to="/" replace /> : <Cadastro />} />
+    <Route path="/criar-conta" element={
+      tokenAcesso ? <Navigate to="/" replace /> : demonstracao ? <Navigate to="/login" replace /> : <Cadastro />
+    } />
     <Route path="/aguardando-liberacao" element={tokenAcesso ? <Navigate to="/" replace /> : <AguardandoLiberacao />} />
     <Route path="/*" element={tokenAcesso ? <Layout key={tokenAcesso} tokenAcesso={tokenAcesso} onSair={encerrarSessao} demonstracao={demonstracao !== null} /> : <Navigate to="/login" replace />} />
   </Routes></BrowserRouter></ThemeProvider>

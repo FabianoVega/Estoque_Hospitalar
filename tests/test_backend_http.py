@@ -102,7 +102,9 @@ class TestBackendHTTP(unittest.TestCase):
         dados = {"chave_operacao": str(uuid4()), "motivo": "  Ajuste de lançamento  "}
         for perfil in ("enfermagem", "consulta", "admin"):
             self._enviar("POST", estorno_saida, perfil, dados, 403)
-        self._enviar("POST", estorno_saida, "farmaceutico", {**dados, "motivo": "  "}, 422)
+        for motivo_curto in ("  ", " x ", "1234"):
+            with self.subTest(motivo=motivo_curto):
+                self._enviar("POST", estorno_saida, "farmaceutico", {**dados, "motivo": motivo_curto}, 422)
         self._enviar("POST", estorno_entrada, "farmaceutico", dados, 409)
         self.assertEqual(self._requisitar("GET", lotes, "consulta").json()[0]["quantidade"], 6)
 
@@ -121,7 +123,8 @@ class TestBackendHTTP(unittest.TestCase):
         self._enviar("POST", estorno_saida, "farmaceutico", novo, 409)
         self._enviar("POST", f"/estoque/movimentacoes/{inverso['id']}/estorno", "farmaceutico", novo, 409)
 
-        inverso_entrada = self._enviar("POST", estorno_entrada, "farmaceutico", novo, 201)
+        inverso_entrada = self._enviar("POST", estorno_entrada, "farmaceutico", {**novo, "motivo": " Erro. "}, 201)
+        self.assertEqual(inverso_entrada["descricao"], "Erro.")
         self.assertEqual((inverso_entrada["tipo_movimentacao"], inverso_entrada["quantidade"]), ("saida", 10))
         self.assertEqual(self._requisitar("GET", lotes, "consulta").json()[0]["quantidade"], 0)
         registros = self._requisitar("GET", f"{base}/movimentacoes", "consulta").json()["itens"]

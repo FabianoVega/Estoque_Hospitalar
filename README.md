@@ -4,7 +4,7 @@ Controle de medicamentos, materiais, lotes e movimentações. O projeto nasceu d
 
 **Estado do projeto** — Demonstração de portfólio com dados fictícios. Uma implantação no hospital é uma possibilidade futura.
 
-[Vídeo de apresentação do projeto](https://youtu.be/85lomGYff1U) · [Abrir demonstração local](http://localhost:8088) · [Guia da demonstração](docs/DEMONSTRACAO.md)
+[Vídeo de apresentação do projeto](https://youtu.be/85lomGYff1U) · [Guia da demonstração](docs/DEMONSTRACAO.md)
 
 ## Telas
 
@@ -105,9 +105,9 @@ A interface abre na [porta 5173](http://127.0.0.1:5173) e a API tem [Swagger na 
 
 ### API e implantação
 
-- A rota `POST /estoque/movimentacoes/{id}/estorno` recebe `chave_operacao` (UUID) e `motivo`. Um reenvio idêntico devolve o estorno já gravado. Se o saldo atual não permitir corrigir uma entrada, a API devolve `409`.
+- A rota `POST /estoque/movimentacoes/{id}/estorno` recebe `chave_operacao` (UUID) e `motivo` de 5 a 500 caracteres. Um reenvio idêntico devolve o estorno já gravado. Se o saldo atual não permitir corrigir uma entrada, a API devolve `409`.
 - O limite de login usa o endereço da conexão por padrão. Atrás de um proxy que mantém a cadeia de origens, configure `ESTOQUE_PROXIES_CONFIAVEIS` com os IPs ou CIDRs confirmados desse proxy, separados por vírgula. Mantenha `--no-proxy-headers` no Uvicorn para que a API faça a validação. [Documentação do FastAPI em português](https://fastapi.tiangolo.com/pt/advanced/behind-a-proxy/)
-- A configuração e as credenciais locais ficam nos arquivos `.env`. Para renovar a senha da equipe fictícia e invalidar as sessões anteriores, use `.\iniciar-portfolio.ps1 -RotacionarEquipe`. [Guia de segurança do GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
+- A configuração e as credenciais locais ficam nos arquivos `.env`. Para renovar a senha da equipe fictícia e invalidar as sessões anteriores, use `.\iniciar-portfolio.ps1 -RotacionarEquipe`.
 
 ### Testes
 

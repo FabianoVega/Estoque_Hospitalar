@@ -211,7 +211,7 @@ export default function Login({ onEntrar, demonstracao }: LoginProps) {
             </Button>
           </Box>
 
-          <Box className="login-criar-conta">
+          {!demonstracao && <Box className="login-criar-conta">
 
                 <Typography variant="body2" color="text.secondary">
                     Ainda não possui uma conta?
@@ -228,7 +228,7 @@ export default function Login({ onEntrar, demonstracao }: LoginProps) {
 
 
 
-          </Box>
+          </Box>}
         </Box>
       </Box>
     </Box>

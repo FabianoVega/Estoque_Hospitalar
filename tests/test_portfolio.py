@@ -115,6 +115,13 @@ class TestPortfolio(unittest.TestCase):
     def test_visitante_entra_pelo_login_normal_e_so_consulta(self):
         self.semear()
         cliente = self.cliente()
+        cadastro = cliente.post("/auth/criar_conta", json={
+            "nome": "Conta no portfólio", "email": "conta-nova@example.com", "senha": "SenhaFicticia9!",
+        })
+        self.assertEqual(cadastro.status_code, 403)
+        with Session(self.motor) as sessao:
+            self.assertEqual(sessao.scalar(select(func.count()).select_from(Usuario)), 6)
+
         apresentacao = cliente.get("/apresentacao")
         self.assertEqual(apresentacao.status_code, 200)
         self.assertEqual(apresentacao.json(), {"demonstracao": True, "email": EMAIL_VISITANTE, "senha": SENHA_VISITANTE})
